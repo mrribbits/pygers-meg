@@ -107,9 +107,9 @@ LOCKED_STEPS = {"03", "04", "05-eye", "06"}
 # Notebooks that run once per run in a session with several runs (runs: in the subject file).
 # 03 (the MRI) and 06 (the validation of the whole dataset) run once per session.
 PER_RUN_STEPS = {"01", "02", "04", "05-eye"}
-# The oldest cMEG2FIF version the pipeline accepts, as (major, minor): 2.16, the version pinned in
-# scotty-environment.yml.
-MIN_CMEG2FIF = (2, 16)
+# The oldest cMEG2FIF version the pipeline accepts, as (major, minor): 2.17, the version pinned in
+# scotty-environment.yml (2.17 names BNC 14 "optitrack_state", which notebook 04 looks for).
+MIN_CMEG2FIF = (2, 17)
 
 
 # =====================================================================================
@@ -468,7 +468,7 @@ def preflight(cfg: bc.Config, steps: dict, settings: dict, kernel: str,
                 problems.append(f"{cfg.subject_file.name}: einscan file {p.name} not found in {p.parent} "
                                 f"(files there: {there})")
         # cmeg2fif: on the PATH, or next to this Python (where pip installs it in the
-        # environment). Run "cmeg2fif --version" and find "2.16" etc. in what it prints.
+        # environment). Run "cmeg2fif --version" and find "2.17" etc. in what it prints.
         cmeg2fif = shutil.which("cmeg2fif") or str(Path(sys.executable).parent / "cmeg2fif")
         code, out = _run([cmeg2fif, "--version"], timeout=120)
         m = re.search(r"(\d+)\.(\d+)", out)          # the first "<number>.<number>"

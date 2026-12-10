@@ -109,6 +109,19 @@ data:
 
 
 # -------------------------------------------------------------------------------------
+#  Analog inputs of the MEG that carry a peripheral device's signal
+# -------------------------------------------------------------------------------------
+#  Optional. Each value is the channel's name in the FIF file, or null if the study didn't
+#  record it. A subject file can set its own analog_inputs: for a session that differs.
+analog_inputs:
+  # OptiTrack (Motive) recording state: a TTL line that is high while the motion capture records.
+  # At the Scully Center it is on BNC 14, which cMEG2FIF 2.17 or later names "optitrack_state".
+  # Notebook 04 adds "optitrack start" and "optitrack stop" events at its edges, so the motion
+  # data can later be aligned with the MEG. null = not recorded (no events are written).
+  optitrack_state: null
+
+
+# -------------------------------------------------------------------------------------
 #  Which notebooks to run
 # -------------------------------------------------------------------------------------
 #  true = run it. A notebook whose data is turned off above is skipped anyway.

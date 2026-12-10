@@ -107,3 +107,12 @@ participant:
 #      eye_sync:
 #        final_tolerance_s: 0.030
 overrides: {}
+
+
+# -------------------------------------------------------------------------------------
+#  Analog inputs (optional)
+# -------------------------------------------------------------------------------------
+#  Only for a session that differs from the study's analog_inputs: in global-study.yaml, e.g. a
+#  session recorded with the OptiTrack when the study usually isn't:
+#    analog_inputs:
+#      optitrack_state: "optitrack_state"

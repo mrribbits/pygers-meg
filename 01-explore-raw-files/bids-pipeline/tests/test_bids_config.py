@@ -22,6 +22,8 @@ The tests (see tests/README.md for more):
   test_durations_and_extra_columns_are_optional
                                          processing.yaml without events.durations and
                                          events.extra_columns is complete; notebook 04 gets {}
+  test_analog_inputs                     analog_inputs: optitrack_state is off (None) by default; the study
+                                         or a subject file can name the channel; a non-text value is reported
   test_runs                              a session with runs: gets per-run settings (recording, .edf,
                                          file names with run-NN); 03 and 06 are the same for every run
   test_run_mistakes_are_caught           runs: mistakes (both task_prefix and runs:, a run listed
@@ -353,6 +355,29 @@ def test_durations_and_extra_columns_are_optional():
     assert bc.check(cfg) == []
     nb04 = bc.notebook_settings(cfg)["04"]
     assert nb04["DURATIONS"] == {} and nb04["EXTRA_COLUMNS"] == {}
+
+
+def test_analog_inputs():
+    subject_file = filled_config()
+    cfg = bc.load(subject_file)
+    assert bc.check(cfg) == []
+    assert bc.notebook_settings(cfg)["04"]["OPTITRACK_STATE_CHANNEL"] is None      # off by default
+    study = subject_file.parent.parent / "global-study.yaml"
+    text = study.read_text(encoding="utf-8")
+    assert "  optitrack_state: null" in text
+    study.write_text(text.replace("  optitrack_state: null", '  optitrack_state: "optitrack_state"', 1), encoding="utf-8")
+    cfg = bc.load(subject_file)
+    assert bc.check(cfg) == []
+    assert bc.notebook_settings(cfg)["04"]["OPTITRACK_STATE_CHANNEL"] == "optitrack_state"
+    # a subject file can switch it off again for a session without OptiTrack
+    sj = subject_file.read_text(encoding="utf-8")
+    subject_file.write_text(sj + "\nanalog_inputs:\n  optitrack_state: null\n", encoding="utf-8")
+    cfg = bc.load(subject_file)
+    assert bc.check(cfg) == []
+    assert bc.notebook_settings(cfg)["04"]["OPTITRACK_STATE_CHANNEL"] is None
+    # a number instead of a channel name is a mistake
+    subject_file.write_text(sj + "\nanalog_inputs:\n  optitrack_state: 14\n", encoding="utf-8")
+    assert bc.check(bc.load(subject_file)) != []
 
 
 if __name__ == "__main__":

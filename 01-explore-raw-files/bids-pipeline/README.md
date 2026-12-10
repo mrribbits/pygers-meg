@@ -56,6 +56,12 @@ What happens:
 6. **Email** (optional): set `slurm.mail_user` in global-study.yaml to get Slurm's email when the job
    ends or fails (`mail_type`, e.g. `["BEGIN", "END", "FAIL"]`).
 
+OptiTrack (optional): if the session was recorded with the OptiTrack motion capture, set
+`analog_inputs: optitrack_state:` in global-study.yaml (or a subject file) to the FIF channel that carries
+its recording state, `optitrack_state` (BNC 14, named by cMEG2FIF 2.17 or later). Notebook 04 then adds
+`optitrack start` and `optitrack stop` events to `_events.tsv` for the edges of that line. `null` (the
+default) writes none.
+
 Studies without sessions (`study.sessions: false`, `session: null` in each subject file)
 leave out the `ses-` level everywhere: `sourcedata/sub-01/raw/`, `bids/sub-01/meg/`, and
 file names without `_ses-01`. Below, "session folder" then means `sourcedata/sub-01/`.

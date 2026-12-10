@@ -666,6 +666,9 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
     edf_files = inputs.get("edf_files") or {}
     edf_file = edf_files[run] if run in edf_files else inputs.get("edf_file")
     st, sj, pr, ds, fc = cfg.study, cfg.subject, cfg.processing, cfg.dataset, cfg.facility
+    # The MEG's analog inputs this study recorded (global-study.yaml); the subject file can override
+    # them for one session. A name that isn't listed means "not recorded".
+    analog = {**(st.get("analog_inputs") or {}), **(sj.get("analog_inputs") or {})}
     data, opts = st["data"], st["options"]
     task, sub, ses = st["study"]["task"], sj["subject"], sj["session"]
     S, raw = cfg.session_dir, cfg.raw_dir
@@ -776,6 +779,7 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
         "TRIG_CUTOFFS": meg["trig_cutoffs"], "MISC_CUTOFFS": meg["misc_cutoffs"],
         "CHANNEL_DESCRIPTIONS": meg["channel_descriptions"],
         # 10.4 events / 10.5 coordinate system
+        "OPTITRACK_STATE_CHANNEL": analog.get("optitrack_state"),
         # durations and extra_columns are optional: left out = none
         "TRIAL_TYPE_LEVELS": ev["trial_type_levels"], "DURATIONS": ev.get("durations") or {},
         "EXTRA_COLUMNS": ev.get("extra_columns") or {}, "STIMULUS_PRESENTATION": ev["stimulus_presentation"],
