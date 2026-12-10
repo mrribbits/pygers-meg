@@ -38,8 +38,10 @@ What happens:
    here, before anything is changed, with the whole list. Warnings (not stops): a
    notebook that won't run whose output is older than its input.
 2. **Which notebooks run**: `steps:` in global-study.yaml (or `--steps`), minus those whose data
-   the study doesn't have (`data:`). 06 always runs last. Choosing 04 without 05 gives a warning (04 rewrites a file
-   05 completes), but 05 isn't added, so you can run your own version of it.
+   the study doesn't have (`data:`). 06 always runs last. Choosing 04 without 05-eye gives a warning (04 rewrites a file
+   05-eye completes), but 05-eye isn't added, so you can run your own version of it. The notebooks that bring
+   in a peripheral recording are named `05-<device>` (`05-eye` today); a plain `05` in `steps:` or `--steps`
+   means all of them.
 3. **Running**: each notebook runs with papermill, reading its settings from the run's
    `settings.yaml`. A failed notebook doesn't stop the others, but the notebooks that need
    its output are skipped. 06 runs whenever there is a BIDS dataset.
@@ -58,7 +60,7 @@ Studies without sessions (`study.sessions: false`, `session: null` in each subje
 leave out the `ses-` level everywhere: `sourcedata/sub-01/raw/`, `bids/sub-01/meg/`, and
 file names without `_ses-01`. Below, "session folder" then means `sourcedata/sub-01/`.
 
-Sessions with several runs (`runs:` in the subject file): notebooks 01, 02, 04 and 05 run once
+Sessions with several runs (`runs:` in the subject file): notebooks 01, 02, 04 and 05-eye run once
 per run, in the order 01 run-01, 01 run-02, 02 run-01, ..., 03, 04 run-01, ..., 06
 (`PER_RUN_STEPS` and `expand_runs()` in `run_bids-pipeline.py`). Each run has its own settings file
 (`settings_run-01.yaml`, ...; 03 and 06 read the first one, their settings being the same in all),

@@ -54,7 +54,7 @@ INTENDED_DIFFERENCES = {
     ("04", "DS_LICENSE"),          # "CC0" instead of "" (matches the LICENSE text)
     ("04", "CFF_AUTHORS"),         # filled in by the test
     ("04", "CFF_DATE_RELEASED"),   # the date of the newest CHANGES entry instead of today
-    ("05", "BLINK_PREVIEW"),       # off in the pipeline unless a study sets it up
+    ("05-eye", "BLINK_PREVIEW"),       # off in the pipeline unless a study sets it up
 }
 
 
@@ -63,8 +63,8 @@ INTENDED_DIFFERENCES = {
 def notebook_settings_in_code() -> dict:
     """{notebook: {setting: example value or None}} from the from_config() calls in the notebooks."""
     out = {}
-    for nb_file in (NOTEBOOKS_DIR / name for name in bc.NOTEBOOK_FILES.values()):
-        key, found = nb_file.name[:2], {}
+    for key, name in bc.NOTEBOOK_FILES.items():
+        nb_file, found = NOTEBOOKS_DIR / name, {}
         for cell in json.loads(nb_file.read_text(encoding="utf-8"))["cells"]:
             if cell["cell_type"] != "code":
                 continue
@@ -139,6 +139,44 @@ def test_names_match_the_notebooks():
         got = set(produced[nb]) - {"_paths"}
         assert got == set(wanted[nb]), (f"notebook {nb}: missing {sorted(set(wanted[nb]) - got)}, "
                                         f"extra {sorted(got - set(wanted[nb]))}")
+
+
+def test_notebook_ids_match_their_keys():
+    """Each notebook reads its settings from the section named by its NOTEBOOK_ID, which must be
+    the notebook's key in bc.NOTEBOOK_FILES (e.g. "05-eye" for 05-eye_Sync_EyeLink_to_MEG.ipynb)."""
+    for key, name in bc.NOTEBOOK_FILES.items():
+        text = "\n".join("".join(c["source"]) for c in
+                         json.loads((NOTEBOOKS_DIR / name).read_text(encoding="utf-8"))["cells"]
+                         if c["cell_type"] == "code")
+        found = re.findall(r'^NOTEBOOK_ID = "([^"]+)"', text, flags=re.M)
+        assert found == [key], f"{name}: NOTEBOOK_ID {found}, expected [{key!r}]"
+
+
+def test_05_shorthand_in_steps():
+    """"05" in steps: is a shorthand for every 05-<device> notebook; an explicit key wins over it."""
+    assert bc.expand_step_keys(["04", "05"]) == ["04", "05-eye"]
+    assert bc.expand_step_keys(["05", "05-eye"]) == ["05-eye"]
+    assert bc.expand_step_keys(["07"]) == ["07"]                 # not a notebook: left for the caller to report
+    steps = {"01": True, "02": True, "03": True, "04": True, "05": False, "06": True}
+    assert bc.normalize_steps(steps)["05-eye"] is False and "05" not in bc.normalize_steps(steps)
+    steps = dict(steps, **{"05-eye": True})
+    assert bc.normalize_steps(steps)["05-eye"] is True           # the explicit key wins
+    assert bc.normalize_steps("oops") == "oops"                  # a mistake is left for the schema check
+    # Through load(): an older global-study.yaml with "05": true still works, and the plain template too
+    subject_file = filled_config()
+    study_file = subject_file.parent.parent / "global-study.yaml"
+    study_file.write_text(study_file.read_text(encoding="utf-8").replace('"05-eye": true', '"05": true', 1), encoding="utf-8")
+    cfg = bc.load(subject_file)
+    assert cfg.study["steps"]["05-eye"] is True and "05" not in cfg.study["steps"]
+    assert bc.check(cfg) == [] or not any("steps" in p for p in bc.check(cfg))
+
+
+def test_steps_without_05_are_reported():
+    subject_file = filled_config()
+    study_file = subject_file.parent.parent / "global-study.yaml"
+    study_file.write_text(study_file.read_text(encoding="utf-8").replace('  "05-eye": true', '  "07": true', 1), encoding="utf-8")
+    problems = bc.check(bc.load(subject_file))
+    assert any("steps" in p and "05-eye" in p for p in problems), problems
 
 
 def test_values_match_the_notebook_examples():
@@ -264,7 +302,7 @@ def test_runs():
     inputs = bc.find_inputs(cfg)
     assert inputs["edf_file"] is None and inputs["edf_files"]["02"].name == "R2.EDF"
     one, two = bc.notebook_settings(cfg, inputs, run="01"), bc.notebook_settings(cfg, inputs, run="02")
-    assert all(two[nb]["RUN"] == "02" for nb in ("01", "02", "04", "05"))
+    assert all(two[nb]["RUN"] == "02" for nb in ("01", "02", "04", "05-eye"))
     assert two["01"]["DATA_PREFIX"] == "20260929_142000" and two["01"]["ER_PREFIX"] == "20260929_125813"
     assert Path(two["02"]["EDF_FILE"]).name == "R2.EDF"
     assert Path(two["04"]["FIF_DATA"]).name == "sub-01_ses-01_task-oddballftcued_run-02_meg.fif"

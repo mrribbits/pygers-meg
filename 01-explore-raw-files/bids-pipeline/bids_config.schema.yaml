@@ -121,9 +121,11 @@ $defs:
       steps:
         type: object
         additionalProperties: false
-        required: ["01", "02", "03", "04", "05", "06"]
+        # The keys the pipeline uses. (A plain "05" in the file is a shorthand for every 05-<device>
+        # key; bids_config.load() replaces it before this check.)
+        required: ["01", "02", "03", "04", "05-eye", "06"]
         patternProperties:
-          "^0[1-6]$": {type: boolean}
+          "^(0[1-4]|05-eye|06)$": {type: boolean}
       options:
         type: object
         additionalProperties: false

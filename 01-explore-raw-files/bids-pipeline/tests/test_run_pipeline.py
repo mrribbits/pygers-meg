@@ -8,7 +8,7 @@ Uses the same fake study as test_bids_config.py (filled_config()), in a temporar
 
 The tests (see tests/README.md for more):
   test_default_plan_runs_everything      with every step on, all six notebooks are planned
-  test_06_always_runs_and_04_alone_warns 06 is always added; 04 without 05 gives a warning
+  test_06_always_runs_and_04_alone_warns 06 is always added; 04 without 05-eye gives a warning
   test_missing_data_skips_its_notebooks  no eye tracking / MRI: their notebooks are skipped
   test_inputs_from_notebooks_that_dont_run_must_exist
                                          --steps 04 without 01's FIF files stops the pre-flight
@@ -16,11 +16,11 @@ The tests (see tests/README.md for more):
   test_paths_without_sessions            no "ses-" in the runner's paths or job name
   test_notebooks_found_by_exact_name
                                          the six notebooks by exact name; copies are ignored
-  test_steps_option                      "4,5" -> 04, 05; "07" is rejected
+  test_steps_option                      "4,5" -> 04, 05-eye; "07" is rejected
   test_slurm_options                     sbatch options from global-study.yaml, incl. optional email
   test_lock_is_exclusive_and_released    only one job at a time holds the BIDS dataset lock
-  test_runs_plan                         with runs:, 01/02/04/05 once per run, 03 and 06 once; a run
-                                         without eye tracking skips its 02 and 05
+  test_runs_plan                         with runs:, 01/02/04/05-eye once per run, 03 and 06 once; a run
+                                         without eye tracking skips its 02 and 05-eye
   test_runs_preflight                    each run's recording and files are checked, and named in
                                          the messages
   test_runs_behavioral_logs              with runs, one set of logs for the session (written once, by
@@ -28,7 +28,7 @@ The tests (see tests/README.md for more):
                                          find nothing or overlap are reported
   test_runs_main                         a whole run (fake notebooks): one settings file per run, each
                                          notebook gets its run's file, a failed 01 run-02 skips only
-                                         04 run-02 and 05 run-02
+                                         04 run-02 and 05-eye run-02
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def _planned(cfg, chosen=None):
 
 
 def test_default_plan_runs_everything():
-    assert _planned(bc.load(filled_config())) == ["01", "02", "03", "04", "05", "06"]
+    assert _planned(bc.load(filled_config())) == ["01", "02", "03", "04", "05-eye", "06"]
 
 
 def test_06_always_runs_and_04_alone_warns():
@@ -63,9 +63,9 @@ def test_06_always_runs_and_04_alone_warns():
     assert _planned(cfg, ["01"]) == ["01", "06"]
     settings = bc.notebook_settings(cfg, {"edf_file": None, "dicom_template": None})
     _, warnings, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04"]), settings, "python3")
-    assert any("05 isn't chosen to run" in w for w in warnings), warnings   # ...but there is a warning
-    _, warnings, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04", "05"]), settings, "python3")
-    assert not any("05 isn't chosen to run" in w for w in warnings), warnings
+    assert any("05-eye isn't chosen to run" in w for w in warnings), warnings   # ...but there is a warning
+    _, warnings, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04", "05-eye"]), settings, "python3")
+    assert not any("05-eye isn't chosen to run" in w for w in warnings), warnings
 
 
 def test_missing_data_skips_its_notebooks():
@@ -79,10 +79,10 @@ def test_missing_data_skips_its_notebooks():
 
 def test_inputs_from_notebooks_that_dont_run_must_exist():
     cfg = bc.load(filled_config())
-    steps = rp.plan_steps(cfg, ["04", "05"])          # 05 needs 02's files, 04 needs 01's and 03's
+    steps = rp.plan_steps(cfg, ["04", "05-eye"])          # 05 needs 02's files, 04 needs 01's and 03's
     settings = bc.notebook_settings(cfg, {"edf_file": None, "dicom_template": None})
     needs = rp.requirements(cfg, settings)
-    missing = [(producer, what) for step in ("04", "05") for producer, what, paths, check in needs[step]
+    missing = [(producer, what) for step in ("04", "05-eye") for producer, what, paths, check in needs[step]
                if not check(paths)]
     assert {p for p, _ in missing} == {"01", "02", "03", "04"}, missing
     problems, _, _ = rp.preflight(cfg, steps, settings, "python3")
@@ -96,7 +96,7 @@ def test_paths_without_sessions():
     for step, needs in rp.requirements(cfg, settings).items():
         for producer, what, paths, check in needs:
             assert "ses-" not in str(paths[0]), (step, paths[0])
-    assert str(rp.requirements(cfg, settings)["05"][-1][2][0]).endswith("bids/sub-01/meg/sub-01_task-oddballftcued*_meg.fif")
+    assert str(rp.requirements(cfg, settings)["05-eye"][-1][2][0]).endswith("bids/sub-01/meg/sub-01_task-oddballftcued*_meg.fif")
     assert "--job-name=bids_sub-01" in rp.slurm_options(cfg)
     assert cfg.session_dir == cfg.sourcedata_root / "sub-01"
 
@@ -122,7 +122,9 @@ def test_notebooks_found_by_exact_name():
 
 
 def test_steps_option():
-    assert rp._parse_steps("4,5") == ["04", "05"]
+    assert rp._parse_steps("4,5") == ["04", "05-eye"]
+    assert rp._parse_steps("05") == rp._parse_steps("5") == ["05-eye"]     # the shorthand for every 05 notebook
+    assert rp._parse_steps("04,05-eye") == ["04", "05-eye"]
     try:
         rp._parse_steps("07")
     except Exception as err:
@@ -167,12 +169,12 @@ def test_runs_plan():
     cfg = bc.load(with_runs(filled_config()))
     units = rp.expand_runs(cfg, rp.plan_steps(cfg))
     assert [u.label for u in units] == ["01 run-01", "01 run-02", "02 run-01", "02 run-02", "03",
-                                        "04 run-01", "04 run-02", "05 run-01", "05 run-02", "06"]
+                                        "04 run-01", "04 run-02", "05-eye run-01", "05-eye run-02", "06"]
     assert all(u.status == "planned" for u in units)
     # A run without eye tracking: its 02 and 05 are skipped
     cfg = bc.load(with_runs(filled_config(), edf_files=("R1.EDF", None)))
     status = {u.label: u.status for u in rp.expand_runs(cfg, rp.plan_steps(cfg))}
-    assert status["02 run-02"] == status["05 run-02"] == "skipped" and status["05 run-01"] == "planned"
+    assert status["02 run-02"] == status["05-eye run-02"] == "skipped" and status["05-eye run-01"] == "planned"
     # Without runs: the same six steps as always
     cfg = bc.load(filled_config())
     assert [u.label for u in rp.expand_runs(cfg, rp.plan_steps(cfg))] == list(bc.NOTEBOOKS)
@@ -188,11 +190,11 @@ def test_runs_preflight():
     by_run = _by_run(cfg)
     first = by_run["01"]
     # 04 alone: each run needs its own FIF files from 01, named with the run
-    problems, _, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04", "05"]), first, "python3", by_run)
+    problems, _, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04", "05-eye"]), first, "python3", by_run)
     assert any("Notebook 04 (run 02) needs the FIF files" in p and "_run-02_meg.fif" in p for p in problems), problems
-    assert any("Notebook 05 (run 01) needs the eye2bids files" in p for p in problems), problems
+    assert any("Notebook 05-eye (run 01) needs the eye2bids files" in p for p in problems), problems
     # 06 runs once: with 04 chosen (for every run), no "06 will be skipped" warning
-    _, warnings, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04", "05"]), first, "python3", by_run)
+    _, warnings, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["04", "05-eye"]), first, "python3", by_run)
     assert not any("06 will be skipped" in w for w in warnings), warnings
     # 01: each run's recording is looked for (none exist in the fake study)
     problems, _, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["01"]), first, "python3", by_run)
@@ -288,7 +290,7 @@ def test_runs_main():
         rp.preflight, rp.run_notebook, rp.find_notebooks = saved
     assert status == 1                                     # 01 run-02 failed
     ran = [c[0] for c in calls]
-    assert ran == ["01 run-01", "01 run-02", "02 run-01", "02 run-02", "04 run-01", "05 run-01", "06"], ran
+    assert ran == ["01 run-01", "01 run-02", "02 run-01", "02 run-02", "04 run-01", "05-eye run-01", "06"], ran
     assert all(f == (f"settings_run-{r}.yaml" if r else "settings_run-01.yaml") for _, f, r in calls), calls
     run_dir = max((cfg.session_dir / "reports").glob("2*"))
     assert (run_dir / "settings_run-01.yaml").is_file() and (run_dir / "settings_run-02.yaml").is_file()

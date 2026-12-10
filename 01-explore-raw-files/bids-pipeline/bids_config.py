@@ -69,7 +69,10 @@ KNOWN_PLACEHOLDERS = {
     "anonymization_note",
 }
 
-NOTEBOOKS = ("01", "02", "03", "04", "05", "06")
+# The notebook keys, in the order they run. The peripheral-recording notebooks are named "05-<device>"
+# (05-eye now; 05-ecg and 05-optitrack are planned). In "steps:" and --steps, plain "05" is a shorthand
+# for all of them (see expand_step_keys()).
+NOTEBOOKS = ("01", "02", "03", "04", "05-eye", "06")
 
 # The exact file name of each notebook (in 01-explore-raw-files/). The pipeline runs these files and
 # no others, so copies next to them (my_04.ipynb, 04_FIF_to_BIDS_old.ipynb, ...) are never picked up.
@@ -79,9 +82,36 @@ NOTEBOOK_FILES = {
     "02": "02_Explore_Eye_Data_Files.ipynb",
     "03": "03_Dicom_to_BIDS_heudiconv.ipynb",
     "04": "04_FIF_to_BIDS.ipynb",
-    "05": "05_Sync_eye_to_MEG.ipynb",
+    "05-eye": "05-eye_Sync_EyeLink_to_MEG.ipynb",
     "06": "06_Validate_BIDS.ipynb",
 }
+
+
+def expand_step_keys(keys) -> list:
+    """Notebook keys with the shorthand "05" replaced by every 05-<device> notebook.
+
+    expand_step_keys(["04", "05"]) -> ["04", "05-eye"]. Each key stays once, in the order
+    given. Keys that aren't notebooks (e.g. "07") are kept as they are, for the caller to report."""
+    out = []
+    for key in keys:
+        for k in ([n for n in NOTEBOOKS if n.startswith("05-")] if key == "05" else [key]):
+            if k not in out:
+                out.append(k)
+    return out
+
+
+def normalize_steps(steps):
+    """The "steps:" of global-study.yaml with the shorthand "05" replaced by the 05-<device> keys.
+
+    "05": true turns on every 05 notebook that "steps:" doesn't list itself, and "05": false turns
+    them off; a key such as "05-eye" in the file always wins over the shorthand. Anything that isn't
+    a table (a mistake) is returned unchanged, for the schema check to report."""
+    if not isinstance(steps, dict) or "05" not in steps:
+        return steps
+    out = {k: v for k, v in steps.items() if k != "05"}
+    for k in expand_step_keys(["05"]):
+        out.setdefault(k, steps["05"])
+    return out
 
 
 class ConfigError(Exception):
@@ -227,6 +257,8 @@ def load(subject_file) -> Config:
         raise ConfigError(f"{subject_file}: no study_config (the path of global-study.yaml, e.g. \"../global-study.yaml\").")
     study_file = (subject_file.parent / subject["study_config"]).resolve()
     study = _read_yaml(study_file, "Study file (study_config)")
+    if isinstance(study, dict) and "steps" in study:
+        study["steps"] = normalize_steps(study["steps"])      # "05" -> "05-eye", ...
 
     files_section = study.get("files") or {}
     # The published dataset's description: the last sections of global-study.yaml
@@ -624,7 +656,7 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
 
     inputs: the result of find_inputs(cfg) (looked up on disk if not given).
     summary_file: where notebook 06 saves the validator's counts (the run's report folder).
-    run: which run the per-run notebooks (01, 02, 04, 05) get, e.g. "02" (default: the first;
+    run: which run the per-run notebooks (01, 02, 04, 05-eye) get, e.g. "02" (default: the first;
     None for a session without runs:). 03 and 06 get the same settings for every run.
     """
     if inputs is None:
@@ -778,7 +810,7 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
 
     sync = pr["eye_sync"]
     bp = sync["blink_preview"]
-    nb["05"] = {
+    nb["05-eye"] = {
         "BIDS_ROOT": cfg.bids_root,
         "SUBJECT": sub, "SESSION": ses, "TASK": task, "RUN": run,
         "RECORDING": sync["recording"],
