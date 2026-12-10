@@ -517,7 +517,7 @@ dependencies:
   - zlib-ng=2.3.3=hce19668_1
   - zstd=1.5.7=hb78ec9c_7
   - pip:
-      - cmeg2fif @ git+https://github.com/mrribbits/cMEG2FIF-Scully.git@04845fce818291835eada8a3095ab3290a633da6  # v2.16
+      - cmeg2fif @ git+https://github.com/mrribbits/cMEG2FIF-Scully.git@4df41de85c12eb31331a5675e615b8fc5b6f05c7  # v2.17
       - eye2bids @ git+https://github.com/mrribbits/eye2bids.git@0991c4c6e25b581b24a7011f8fdc103fddd7f26a  # Scully fork, branch scully-eye2bids
       - entrypoints==0.4.2  # papermill
       - papermill==2.7.0  # runs the notebooks in the pipeline (run_bids-pipeline.sh)
