@@ -41,6 +41,7 @@ cmeg:
 #      - run: "01"                          # letters and digits only, in quotes
 #        task_prefix: "20260929_134022"     # its <prefix>_cMEG_Data folder
 #        edf_file: "MP0929R1.EDF"           # its .edf in raw/eye/ (null: no eye tracking in this run)
+#        optitrack_csv_file: "run1.csv"     # its Motive .csv in raw/optitrack/ (only with data.optitrack: true; null: none)
 #      - run: "02"
 #        task_prefix: "20260929_141510"
 #        edf_file: "MP0929R2.EDF"
@@ -66,6 +67,16 @@ eye:
   # it finds none or several). Or its file name, e.g. "MP0929.EDF". With runs:, remove this:
   # each run names its own.
   edf_file: "auto"
+
+
+# -------------------------------------------------------------------------------------
+#  The OptiTrack motion capture (raw/optitrack/), only if data.optitrack is true
+# -------------------------------------------------------------------------------------
+#  The Motive .csv export. "auto" = the one .csv in raw/optitrack/ (the pipeline stops if it finds
+#  none or several), or its file name. With runs:, remove this: each run names its own
+#  optitrack_csv_file (null if that run has no OptiTrack recording).
+#  Not needed (and ignored) while data.optitrack is false.
+# optitrack_csv_file: "auto"
 
 
 # -------------------------------------------------------------------------------------

@@ -156,11 +156,13 @@ def test_notebook_ids_match_their_keys():
 
 def test_05_shorthand_in_steps():
     """"05" in steps: is a shorthand for every 05-<device> notebook; an explicit key wins over it."""
-    assert bc.expand_step_keys(["04", "05"]) == ["04", "05-eye"]
-    assert bc.expand_step_keys(["05", "05-eye"]) == ["05-eye"]
+    assert bc.expand_step_keys(["04", "05"]) == ["04", "05-eye", "05-optitrack"]
+    assert bc.expand_step_keys(["05", "05-eye"]) == ["05-eye", "05-optitrack"]
+    assert bc.expand_step_keys(["05-optitrack", "05"]) == ["05-optitrack", "05-eye"]
     assert bc.expand_step_keys(["07"]) == ["07"]                 # not a notebook: left for the caller to report
     steps = {"01": True, "02": True, "03": True, "04": True, "05": False, "06": True}
     assert bc.normalize_steps(steps)["05-eye"] is False and "05" not in bc.normalize_steps(steps)
+    assert bc.normalize_steps(steps)["05-optitrack"] is False
     steps = dict(steps, **{"05-eye": True})
     assert bc.normalize_steps(steps)["05-eye"] is True           # the explicit key wins
     assert bc.normalize_steps("oops") == "oops"                  # a mistake is left for the schema check
@@ -170,6 +172,7 @@ def test_05_shorthand_in_steps():
     study_file.write_text(study_file.read_text(encoding="utf-8").replace('"05-eye": true', '"05": true', 1), encoding="utf-8")
     cfg = bc.load(subject_file)
     assert cfg.study["steps"]["05-eye"] is True and "05" not in cfg.study["steps"]
+    assert cfg.study["steps"]["05-optitrack"] is True                  # the shorthand turns on both
     assert bc.check(cfg) == [] or not any("steps" in p for p in bc.check(cfg))
 
 
@@ -378,6 +381,127 @@ def test_analog_inputs():
     # a number instead of a channel name is a mistake
     subject_file.write_text(sj + "\nanalog_inputs:\n  optitrack_state: 14\n", encoding="utf-8")
     assert bc.check(bc.load(subject_file)) != []
+
+
+def _edit(path: Path, old: str, new: str):
+    text = path.read_text(encoding="utf-8")
+    assert old in text, old
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def optitrack_config() -> Path:
+    """filled_config() with the OptiTrack switched on (data.optitrack, analog_inputs.optitrack_state) and
+    one .csv in raw/optitrack/. Eye tracking, MRI and behavioral data are off, so find_inputs() only needs the .csv."""
+    subject_file = filled_config()
+    study = subject_file.parent.parent / "global-study.yaml"
+    _edit(study, "  optitrack: false", "  optitrack: true")
+    _edit(study, "  optitrack_state: null", '  optitrack_state: "optitrack_state"')
+    raw = subject_file.parent.parent.parent / "sourcedata" / "sub-01" / "ses-01" / "raw"
+    (raw / "optitrack").mkdir(parents=True, exist_ok=True)
+    (raw / "optitrack" / "take1.csv").write_text("x", encoding="utf-8")
+    return subject_file
+
+
+def test_optitrack_is_off_by_default():
+    cfg = bc.load(filled_config())
+    assert cfg.study["data"]["optitrack"] is False and bc.check(cfg) == []
+    # the settings are there anyway, from the template: processing.yaml and facility.yaml
+    s = bc.notebook_settings(cfg)["05-optitrack"]
+    assert s["ANCHOR"] == "start" and s["SYNC_USE"] == "auto" and s["WINDOW_S"] == 150.0
+    assert s["OPTITRACK_MANUFACTURER"] == "NaturalPoint, Inc." and s["OPTITRACK_MODEL"] is None
+    assert s["EYESYNC_DERIV"] == cfg.processing["eye_sync"]["deriv_name"]     # 05-eye's settings, not new ones
+    assert s["ET_PREFIX"] == cfg.processing["eye_sync"]["et_prefix"]
+    assert s["OVERWRITE"] == cfg.study["options"]["overwrite"]
+    assert "OPTITRACK_CSV" in s["_paths"] and s["OPTITRACK_CSV"] is None      # nothing looked up (data.optitrack: false)
+    # a study file written before 05-optitrack existed (no data.optitrack, no "05-optitrack" step)
+    subject_file = filled_config()
+    study = subject_file.parent.parent / "global-study.yaml"
+    text = study.read_text(encoding="utf-8")
+    text = "\n".join(l for l in text.split("\n") if not l.startswith(("  optitrack: false", '  "05-optitrack"')))
+    study.write_text(text, encoding="utf-8")
+    cfg = bc.load(subject_file)
+    assert cfg.study["data"]["optitrack"] is False and cfg.study["steps"]["05-optitrack"] is False
+    assert bc.check(cfg) == []
+
+
+def test_optitrack_inputs_and_settings():
+    subject_file = optitrack_config()
+    cfg = bc.load(subject_file)
+    assert bc.check(cfg) == [], bc.check(cfg)
+    cfg.study["data"].update(eye_tracking=False, mri=False)      # only the OptiTrack folder is looked up here
+    inputs = bc.find_inputs(cfg)
+    assert inputs["optitrack_csv_file"].name == "take1.csv"
+    s = bc.notebook_settings(cfg, inputs)["05-optitrack"]
+    assert Path(s["OPTITRACK_CSV"]).name == "take1.csv" and s["RUN"] is None
+    # "auto" with two .csv files can't choose; naming one can
+    raw_optitrack = cfg.raw_dir / "optitrack"
+    (raw_optitrack / "take2.csv").write_text("x", encoding="utf-8")
+    try:
+        bc.find_inputs(cfg)
+        raise AssertionError("two .csv files with \"auto\" should stop")
+    except bc.ConfigError as err:
+        assert "take1.csv" in str(err) and "optitrack_csv_file" in str(err)
+    _edit(subject_file, "\n# optitrack_csv_file: \"auto\"", '\noptitrack_csv_file: "take2.csv"')
+    cfg = bc.load(subject_file)
+    cfg.study["data"].update(eye_tracking=False, mri=False)
+    assert bc.find_inputs(cfg)["optitrack_csv_file"].name == "take2.csv"
+    _edit(subject_file, 'optitrack_csv_file: "take2.csv"', 'optitrack_csv_file: "nothere.csv"')
+    cfg = bc.load(subject_file)
+    cfg.study["data"].update(eye_tracking=False, mri=False)
+    try:
+        bc.find_inputs(cfg)
+        raise AssertionError("a missing file should stop")
+    except bc.ConfigError as err:
+        assert "nothere.csv" in str(err) and "take1.csv" in str(err)
+
+
+def test_optitrack_mistakes_are_caught():
+    # the recording-state channel must be named
+    subject_file = optitrack_config()
+    _edit(subject_file.parent.parent / "global-study.yaml", '  optitrack_state: "optitrack_state"', "  optitrack_state: null")
+    assert any("analog_inputs.optitrack_state" in p for p in bc.check(bc.load(subject_file)))
+    # ... but a subject file can name it for its own session
+    subject_file.write_text(subject_file.read_text(encoding="utf-8") + '\nanalog_inputs:\n  optitrack_state: "optitrack_state"\n',
+                            encoding="utf-8")
+    assert bc.check(bc.load(subject_file)) == []
+    # the optitrack_sync section must be there
+    subject_file = optitrack_config()
+    processing = subject_file.parent.parent / "processing.yaml"
+    text = processing.read_text(encoding="utf-8")
+    processing.write_text(text[:text.index("optitrack_sync:")], encoding="utf-8")
+    cfg = bc.load(subject_file)
+    assert any("optitrack_sync" in p for p in bc.check(cfg))
+    assert "05-optitrack" not in bc.notebook_settings(cfg)
+    # wrong values
+    for old, new in [("anchor: \"start\"", 'anchor: "begin"'), ('sync_use: "auto"', 'sync_use: "best"'),
+                     ("sticker_min_r2: 0.5", "sticker_min_r2: 1.5"), ("window_s: 150.0", "window_s: 0"),
+                     ('fif_input: "auto"', 'fif_input: "eye"'), ("use_sticker: true", "use_sticker: yes please")]:
+        subject_file = optitrack_config()
+        _edit(subject_file.parent.parent / "processing.yaml", old, new)
+        assert bc.check(bc.load(subject_file)) != [], (old, new)
+    # with runs: every run names its .csv (or null); "auto" and a file outside runs: are mistakes
+    subject_file = with_runs(optitrack_config())
+    problems = bc.check(bc.load(subject_file))
+    assert sum("has no optitrack_csv_file" in p for p in problems) == 2, problems
+    _edit(subject_file, "    edf_file: 'R1.EDF'", "    edf_file: 'R1.EDF'\n    optitrack_csv_file: \"auto\"")
+    _edit(subject_file, "    edf_file: 'R2.EDF'", "    edf_file: 'R2.EDF'\n    optitrack_csv_file: null")
+    problems = bc.check(bc.load(subject_file))
+    assert any("can't tell" in p and "optitrack_csv_file" in p for p in problems), problems
+    subject_file.write_text(subject_file.read_text(encoding="utf-8") + '\noptitrack_csv_file: "take1.csv"\n', encoding="utf-8")
+    assert any("outside runs" in p for p in bc.check(bc.load(subject_file)))
+
+
+def test_optitrack_runs():
+    subject_file = with_runs(optitrack_config())
+    _edit(subject_file, "    edf_file: 'R1.EDF'", "    edf_file: 'R1.EDF'\n    optitrack_csv_file: 'take1.csv'")
+    _edit(subject_file, "    edf_file: 'R2.EDF'", "    edf_file: 'R2.EDF'\n    optitrack_csv_file: null")    # no OptiTrack in run 02
+    cfg = bc.load(subject_file)
+    assert bc.check(cfg) == [], bc.check(cfg)
+    inputs = bc.find_inputs(cfg)
+    assert inputs["optitrack_csv_files"]["01"].name == "take1.csv" and inputs["optitrack_csv_files"]["02"] is None
+    one, two = bc.notebook_settings(cfg, inputs, run="01"), bc.notebook_settings(cfg, inputs, run="02")
+    assert one["05-optitrack"]["RUN"] == "01" and Path(one["05-optitrack"]["OPTITRACK_CSV"]).name == "take1.csv"
+    assert two["05-optitrack"]["RUN"] == "02" and two["05-optitrack"]["OPTITRACK_CSV"] is None
 
 
 if __name__ == "__main__":

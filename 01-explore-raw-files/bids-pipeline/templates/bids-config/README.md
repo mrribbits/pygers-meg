@@ -139,7 +139,7 @@ runs:
 ```
 
 Each run keeps its own files, with a `run-` label (`sub-01_ses-01_task-..._run-01_meg.fif`),
-as BIDS expects: the runs are not joined. Notebooks 01, 02, 04 and 05-eye run once per run; the
+as BIDS expects: the runs are not joined. Notebooks 01, 02, 04, 05-eye and 05-optitrack run once per run; the
 reports and `index.html` show each run separately.
 
 - **Bad channels** are screened and marked per run: each run's `_channels.tsv` has its own, so a
@@ -149,6 +149,9 @@ reports and `index.html` show each run separately.
   once and gets the bad channels of every run, with reasons naming the run ("bad in run 02: ...").
 - **One .edf for the whole session** works too: give it as every run's `edf_file`. Each run's eye
   data then cover the whole session, with that run's own `StartTime`.
+- **OptiTrack** (only with `data.optitrack: true`): give each run its Motive `.csv` as
+  `optitrack_csv_file: "run1.csv"` (a file name in `raw/optitrack/`; `"auto"` can't tell the runs apart),
+  or `null` for a run without an OptiTrack recording, which then skips notebook 05-optitrack.
 
 Behavioral logs (`raw/behav/`), either way:
 
