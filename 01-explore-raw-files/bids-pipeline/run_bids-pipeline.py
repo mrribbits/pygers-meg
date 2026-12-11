@@ -4,7 +4,7 @@ Normally started by run_bids-pipeline.sh (which submits it to Slurm), but it als
 in the pygers-meg environment, from pygers-meg's 01-explore-raw-files folder:
 
     python bids-pipeline/run_bids-pipeline.py /path/to/bids-config/subjects/sub-01.yaml
-    python bids-pipeline/run_bids-pipeline.py .../sub-01.yaml --steps 04,05   # only these (plus the rules below)
+    python bids-pipeline/run_bids-pipeline.py .../sub-01.yaml --steps 04,05-eye,05-optitrack   # only these (plus the rules below)
     python bids-pipeline/run_bids-pipeline.py .../sub-01.yaml --check         # check everything, run nothing
 
 What it does:
@@ -13,8 +13,9 @@ What it does:
      problem stops it here, before anything is changed, with the full list.
   2. Decides which notebooks run: those turned on under "steps:" in global-study.yaml (or given
      with --steps), minus those whose data the study doesn't have. 06 (the validation) always
-     runs last. Choosing 04 without 05 gives a warning (04 rewrites a file 05 completes), but
-     05 is not added: you may run your own version of it.
+     runs last. Choosing 04 without 05-eye gives a warning (04 rewrites a file 05-eye completes), but
+     05-eye is not added: you may run your own version of it. A plain "05" (in "steps:" or in
+     --steps) means every 05-<device> notebook, so "--steps 04,05" still works.
   3. Runs each notebook with papermill. Each one reads its settings from one settings file
      written for this run. A notebook that fails doesn't stop the others, but the notebooks
      that need its output are skipped.
@@ -22,10 +23,11 @@ What it does:
      each, index.html (what ran, how long, what failed, the validator's counts), the
      settings file, a copy of the configuration files, and the log.
 
-A session with several runs (runs: in the subject file) runs notebooks 01, 02, 04 and 05 once
-per run, each with that run's settings file (settings_run-01.yaml, ...), in the order
-01 run-01, 01 run-02, 02 run-01, ..., 03, 04 run-01, ...; 03 and 06 run once. A run without
-eye tracking (edf_file: null) skips its 02 and 05.
+A session with several runs (runs: in the subject file) runs notebooks 01, 02, 04, 05-eye and
+05-optitrack once per run, each with that run's settings file (settings_run-01.yaml, ...), in the
+order 01 run-01, 01 run-02, 02 run-01, ..., 03, 04 run-01, ...; 03 and 06 run once. A run without
+eye tracking (edf_file: null) skips its 02 and 05-eye; a run without an OptiTrack recording
+(optitrack_csv_file: null) skips its 05-optitrack.
 
 The steps that write into the BIDS dataset (03-06) take a lock on it first, so two jobs
 for different subjects don't write the shared files (participants.tsv, the MRI naming
@@ -94,21 +96,22 @@ STEP_NAMES = {
     "02": "Convert the EyeLink .edf with eye2bids",
     "03": "Convert the MRI DICOMs with HeuDiConv, deface copies",
     "04": "Write the MEG (+ MRI and behavioral files) into the BIDS dataset",
-    "05": "Sync the eye tracking to the MEG and add it to the BIDS dataset",
+    "05-eye": "Sync the EyeLink eye tracking to the MEG and add it to the BIDS dataset",
+    "05-optitrack": "Sync the OptiTrack helmet motion to the MEG and add it to the BIDS dataset",
     "06": "Validate the whole BIDS dataset",
 }
 # The global-study.yaml "data:" switch a notebook needs (notebooks not listed always can run).
-# E.g. with "data: eye_tracking: false", notebooks 02 and 05 are skipped.
-STEP_DATA = {"02": "eye_tracking", "03": "mri", "05": "eye_tracking"}
+# E.g. with "data: eye_tracking: false", notebooks 02 and 05-eye are skipped.
+STEP_DATA = {"02": "eye_tracking", "03": "mri", "05-eye": "eye_tracking", "05-optitrack": "optitrack"}
 # Notebooks that write into (or read the whole of) the BIDS dataset or the shared
 # sourcedata/code/heuristic.py: they run under the lock (see DatasetLock below).
-LOCKED_STEPS = {"03", "04", "05", "06"}
+LOCKED_STEPS = {"03", "04", "05-eye", "05-optitrack", "06"}
 # Notebooks that run once per run in a session with several runs (runs: in the subject file).
 # 03 (the MRI) and 06 (the validation of the whole dataset) run once per session.
-PER_RUN_STEPS = {"01", "02", "04", "05"}
-# The oldest cMEG2FIF version the pipeline accepts, as (major, minor): 2.16, the version pinned in
-# scotty-environment.yml.
-MIN_CMEG2FIF = (2, 16)
+PER_RUN_STEPS = {"01", "02", "04", "05-eye", "05-optitrack"}
+# The oldest cMEG2FIF version the pipeline accepts, as (major, minor): 2.17, the version pinned in
+# scotty-environment.yml (2.17 names BNC 14 "optitrack_state", which notebook 04 looks for).
+MIN_CMEG2FIF = (2, 17)
 
 
 # =====================================================================================
@@ -253,7 +256,7 @@ def plan_steps(cfg: bc.Config, chosen: list | None = None) -> dict:
 
     chosen: the notebooks given with --steps, or None to use "steps:" in global-study.yaml.
     The rules, in this order: not chosen -> skipped; 06 always added; the study has no data
-    for it -> skipped (this one wins over the others). (04 without 05 is allowed: preflight()
+    for it -> skipped (this one wins over the others). (04 without 05-eye is allowed: preflight()
     warns about it.)"""
     data = cfg.study["data"]
     if chosen is None:
@@ -263,7 +266,7 @@ def plan_steps(cfg: bc.Config, chosen: list | None = None) -> dict:
     else:
         wanted = set(chosen)
         source = "--steps"
-    steps = {k: Step(k) for k in bc.NOTEBOOKS}                # all six start as "planned"
+    steps = {k: Step(k) for k in bc.NOTEBOOKS}                # all start as "planned"
     for k, step in steps.items():
         if k not in wanted:
             step.status, step.reason = "skipped", f"not chosen ({source})"
@@ -281,16 +284,20 @@ def expand_runs(cfg: bc.Config, steps: dict) -> list:
     """The plan as a list of Steps, one per notebook and run, in the order they run.
 
     steps: plan_steps()'s {"01": Step, ...}. Without runs: in the subject file this is simply
-    those six Steps (each with run None). With runs, 01, 02, 04 and 05 appear once per run
+    those Steps (each with run None). With runs, 01, 02, 04, 05-eye and 05-optitrack appear once per run
     (01 run-01, 01 run-02, 02 run-01, ...) and 03 and 06 once. A run without eye tracking
-    (edf_file: null) has its 02 and 05 skipped."""
+    (edf_file: null) has its 02 and 05-eye skipped; a run without an OptiTrack recording
+    (optitrack_csv_file: null) has its 05-optitrack skipped."""
     units = []
     for k, step in steps.items():                         # in order: 01 ... 06
         for run in (cfg.run_labels if k in PER_RUN_STEPS else [None]):
             unit = Step(k, notebook=step.notebook, status=step.status, reason=step.reason, run=run)
-            if (unit.status == "planned" and k in ("02", "05") and run is not None
+            if (unit.status == "planned" and k in ("02", "05-eye") and run is not None
                     and cfg.run_entry(run)["edf_file"] is None):
                 unit.status, unit.reason = "skipped", "this run has no eye tracking (edf_file: null)"
+            if (unit.status == "planned" and k == "05-optitrack" and run is not None
+                    and cfg.run_entry(run)["optitrack_csv_file"] is None):
+                unit.status, unit.reason = "skipped", "this run has no OptiTrack recording (optitrack_csv_file: null)"
             units.append(unit)
     return units
 
@@ -318,7 +325,7 @@ def requirements(cfg: bc.Config, settings: dict) -> dict:
 
     settings: one run's settings (in a session with runs, the producer of a per-run notebook's
     files is the same notebook for the same run: 04 run-02 needs 01 run-02's FIF files)."""
-    s04, s05 = settings["04"], settings["05"]     # the settings notebooks 04 and 05 will get
+    s04, s05 = settings["04"], settings["05-eye"]  # the settings notebooks 04 and 05-eye will get
     S = cfg.session_dir                           # sourcedata/sub-XX/ses-YY
     run = s04["RUN"]                              # this run's label, or None
     data = cfg.study["data"]
@@ -339,14 +346,22 @@ def requirements(cfg: bc.Config, settings: dict) -> dict:
     # 04 copies the MRI that 03 converted (in mri-staging/sub-XX/ses-YY)
     if data["mri"]:
         req["04"].append(("03", "the converted MRI", [cfg.bids_dir(S / "mri-staging")], exists))
-    # 05 needs 02's eye-tracking files ...
+    # 05-eye needs 02's eye-tracking files ...
     if data["eye_tracking"]:
-        req["05"].append(("02", "the eye2bids files",
+        req["05-eye"].append(("02", "the eye2bids files",
                           [Path(s05["EYE2BIDS_DIR"]) / f"{cfg.task_stem(run)}*_physio.tsv.gz"], any_match))
     # ... and the MEG recording 04 wrote into the BIDS dataset
-    req["05"].append(("04", "the MEG recording in the BIDS dataset",
+    req["05-eye"].append(("04", "the MEG recording in the BIDS dataset",
                       [cfg.bids_dir() / "meg" / f"{cfg.task_stem(run)}*_meg.fif"],
                       any_match))
+    # 05-optitrack needs the MEG recording and the events 04 wrote (the "optitrack start" and "optitrack stop"
+    # events come from BNC 14). Its Motive .csv is a raw file, looked up with the other inputs. It does NOT need
+    # 05-eye: the target-sticker check uses 05-eye's synced FIF when it is there and is skipped when it isn't.
+    if "05-optitrack" in settings:
+        req["05-optitrack"].append(("04", "the MEG recording and its events in the BIDS dataset",
+                                    [cfg.bids_dir() / "meg" / f"{cfg.task_stem(run)}*_meg.fif"], any_match))
+        req["05-optitrack"].append(("04", "the MEG events (_events.tsv)",
+                                    [cfg.bids_dir() / "meg" / f"{cfg.task_stem(run)}_events.tsv"], exists))
     # 06 needs a BIDS dataset to validate (any subject's: dataset_description.json is enough)
     req["06"].append(("04", "a BIDS dataset", [cfg.bids_root / "dataset_description.json"], exists))
     return req
@@ -407,8 +422,10 @@ def preflight(cfg: bc.Config, steps: dict, settings: dict, kernel: str,
     # {name to import: name to show}. Every run needs papermill (runs the notebooks),
     # nbconvert (makes the HTML) and ipykernel (the notebooks' Python).
     needed_modules = {"papermill": "papermill", "nbconvert": "nbconvert", "ipykernel": "ipykernel"}
-    if run & {"01", "04", "05"}:          # "&": does "run" share any notebook with this set?
+    if run & {"01", "04", "05-eye", "05-optitrack"}:          # "&": does "run" share any notebook with this set?
         needed_modules.update({"mne": "mne", "mne_bids": "mne-bids"})
+    if "05-optitrack" in run:
+        needed_modules.update({"scipy": "scipy", "pandas": "pandas", "matplotlib": "matplotlib"})
     if "02" in run:
         needed_modules["eye2bids"] = "eye2bids (Scully fork)"
     for module, package in needed_modules.items():
@@ -467,7 +484,7 @@ def preflight(cfg: bc.Config, steps: dict, settings: dict, kernel: str,
                 problems.append(f"{cfg.subject_file.name}: einscan file {p.name} not found in {p.parent} "
                                 f"(files there: {there})")
         # cmeg2fif: on the PATH, or next to this Python (where pip installs it in the
-        # environment). Run "cmeg2fif --version" and find "2.16" etc. in what it prints.
+        # environment). Run "cmeg2fif --version" and find "2.17" etc. in what it prints.
         cmeg2fif = shutil.which("cmeg2fif") or str(Path(sys.executable).parent / "cmeg2fif")
         code, out = _run([cmeg2fif, "--version"], timeout=120)
         m = re.search(r"(\d+)\.(\d+)", out)          # the first "<number>.<number>"
@@ -574,11 +591,11 @@ def preflight(cfg: bc.Config, steps: dict, settings: dict, kernel: str,
                     warnings.append(msg + ". Notebook 06 will be skipped.")
                 else:
                     problems.append(msg + f". Add {producer} to the steps.")
-    # 04 without 05: 04 rewrites the MEG _events.json, which 05 completes. 05 isn't added for you
+    # 04 without 05-eye: 04 rewrites the MEG _events.json, which 05-eye completes. 05-eye isn't added for you
     # (you may run your own version of it), so this is a reminder, not a stop.
-    if "04" in run and "05" not in run and cfg.study["data"]["eye_tracking"]:
-        warnings.append("Notebook 04 rewrites the MEG _events.json, which notebook 05 completes with the "
-                        "eye tracker's screen information, and 05 isn't chosen to run. Run 05 (or your own "
+    if "04" in run and "05-eye" not in run and cfg.study["data"]["eye_tracking"]:
+        warnings.append("Notebook 04 rewrites the MEG _events.json, which notebook 05-eye completes with the "
+                        "eye tracker's screen information, and 05-eye isn't chosen to run. Run 05-eye (or your own "
                         "version of it) afterwards; until then the BIDS validator reports "
                         "INCOMPLETE_STIMULUS_PRESENTATION.")
     warnings += staleness_warnings(cfg, steps, settings, settings_by_run)
@@ -630,7 +647,7 @@ def staleness_warnings(cfg: bc.Config, steps: dict, settings: dict, settings_by_
                   [rs["04"]["FIF_DATA"], rs["04"]["FIF_EMPTYROOM"]],
                   f"Run 01{again} again (with options.force_reconvert: true).")
         # 02: the .edf vs. the eye2bids files (this run's)
-        if run & {"05"} and cfg.study["data"]["eye_tracking"] and rs["02"]["EDF_FILE"]:
+        if run & {"05-eye"} and cfg.study["data"]["eye_tracking"] and rs["02"]["EDF_FILE"]:
             check("02", [rs["02"]["EDF_FILE"]],
                   sorted((S / "eye-staging").glob(f"{cfg.task_stem(r)}*")) or [S / "eye-staging"], f"Run 02{again} again.")
     # 03: the DICOMs vs. the converted MRI (once per session)
@@ -931,13 +948,17 @@ def _settings_names(cfg: bc.Config) -> dict:
 
 
 def _parse_steps(text: str) -> list:
-    """Read --steps, e.g. "4,5" or "04,05" -> ["04", "05"]. Anything else is an error."""
+    """Read --steps, e.g. "4,5" or "04,05-eye" -> ["04", "05-eye"]. Anything else is an error.
+
+    "5" and "05" mean every 05-<device> notebook (05-eye and 05-optitrack today)."""
     # Split at commas, drop spaces and empty parts, and pad "4" to "04" (zfill)
-    keys = [k.strip().zfill(2) for k in text.split(",") if k.strip()]
+    keys = [k.strip().lower().zfill(2) for k in text.split(",") if k.strip()]
+    keys = bc.expand_step_keys(keys)               # "05" -> "05-eye", "05-optitrack", ...
     bad = [k for k in keys if k not in bc.NOTEBOOKS]
     if bad or not keys:
         # argparse shows this message and stops
-        raise argparse.ArgumentTypeError(f"--steps takes notebook numbers 01-06, e.g. 04,05 (got {text!r})")
+        raise argparse.ArgumentTypeError(
+            f"--steps takes notebook numbers 01-06, e.g. 04,05-eye (05 = every 05 notebook; got {text!r})")
     return keys
 
 
@@ -1039,7 +1060,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run the Pygers-MEG-to-BIDS notebooks for one subject/session.")
     parser.add_argument("subject_file", help="e.g. /jukebox/<lab>/<study>/bids-config/subjects/sub-01.yaml")
     parser.add_argument("--steps", type=_parse_steps,
-                        help="the notebooks to run, e.g. 04,05 (instead of steps: in global-study.yaml)")
+                        help="the notebooks to run, e.g. 04,05-eye,05-optitrack (05 = every 05 notebook; instead of steps: in global-study.yaml)")
     parser.add_argument("--check", action="store_true", help="only check the configuration, data and software")
     parser.add_argument("--kernel", default="python3",
                         help="the Jupyter kernel the notebooks run in (default python3: this environment's)")
@@ -1074,7 +1095,7 @@ def main(argv=None) -> int:
 
     # ---- 3. Which notebooks run ----
     steps = plan_steps(cfg, args.steps)
-    run_keys = [k for k, s in steps.items() if s.status == "planned"]   # e.g. ["01", "04", "05", "06"]
+    run_keys = [k for k, s in steps.items() if s.status == "planned"]   # e.g. ["01", "04", "05-eye", "06"]
 
     # ---- 4. Find the inputs (only those the chosen notebooks use) and the notebooks ----
     problems = []
@@ -1085,10 +1106,12 @@ def main(argv=None) -> int:
     look.study = copy.deepcopy(cfg.study)
     look.study["data"]["eye_tracking"] = cfg.study["data"]["eye_tracking"] and "02" in run_keys
     look.study["data"]["mri"] = cfg.study["data"]["mri"] and "03" in run_keys
+    look.study["data"]["optitrack"] = cfg.study["data"]["optitrack"] and "05-optitrack" in run_keys
     try:
         inputs = bc.find_inputs(look)
     except bc.ConfigError as err:
-        inputs, problems = {"edf_file": None, "edf_files": {}, "dicom_template": None}, err.problems
+        inputs, problems = {"edf_file": None, "edf_files": {}, "optitrack_csv_file": None, "optitrack_csv_files": {},
+                            "dicom_template": None}, err.problems
     try:
         notebooks = find_notebooks(args.notebooks)
         for k, s in steps.items():
@@ -1126,7 +1149,7 @@ def main(argv=None) -> int:
     log.info(f"Configuration: {cfg.subject_file} ({cfg.label}, task-{cfg.study['study']['task']}"
              + (f", runs {', '.join(runs)}" if runs else "") + ")")
     for u in units:
-        log.info(f"  {u.label:9s} {'run ' if u.status == 'planned' else 'skip'}  {STEP_NAMES[u.key]}"
+        log.info(f"  {u.label:13s} {'run ' if u.status == 'planned' else 'skip'}  {STEP_NAMES[u.key]}"
                  + (f"  [{u.reason}]" if u.reason else ""))
     for f in facts:
         log.info(f"  found: {f}")
@@ -1228,7 +1251,7 @@ def main(argv=None) -> int:
     # One line per notebook (and run) in the log, e.g. "04 OK  12:31", then where the reports are
     log.info("===== Summary =====")
     for s in units:
-        log.info(f"  {s.label:9s} {STATUS_TEXT[s.status]:8s} {_duration(s.seconds) if s.status in ('ok', 'failed') else '':>8s}"
+        log.info(f"  {s.label:13s} {STATUS_TEXT[s.status]:8s} {_duration(s.seconds) if s.status in ('ok', 'failed') else '':>8s}"
                  f"  {s.reason}")
     if validator:
         log.info(f"  BIDS validator: {validator.get('errors')} error(s), {validator.get('warnings')} warning(s)")

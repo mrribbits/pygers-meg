@@ -19,7 +19,7 @@
 #  e.g. {cmeg2fif_version}. The list of placeholders is in the template's README.md.
 #
 #  Used by: notebook 01 (line frequency), 02 (eye tracker), 03 and 04 (scanner),
-#           04 (everything under meg: and institution:).
+#           04 (everything under meg: and institution:), 05-optitrack (optitrack:).
 # =====================================================================================
 
 
@@ -91,6 +91,7 @@ meg:
     eye_x: "EyeLink analog output: horizontal gaze (BNC 11); volts, not calibrated to screen position"
     eye_y: "EyeLink analog output: vertical gaze (BNC 12); volts, not calibrated to screen position"
     eye_pupil: "EyeLink analog output: pupil size (BNC 13); volts"
+    optitrack_state: "OptiTrack recording state (BNC 14): TTL line, high while the motion capture is recording; volts"
 
   # ---- _coordsystem.json (notebook 04, Section 10.5) ----
   # apply: true writes the description below into _coordsystem.json.
@@ -110,6 +111,20 @@ eye_tracker:
   # null = the MEG lab's settings that come with the Scully eye2bids (Recommended for the
   # MEG lab). A study with a different setup gives its own .yml file in processing.yaml.
   metadata_file: null
+
+
+# -------------------------------------------------------------------------------------
+#  OptiTrack motion capture (notebook 05-optitrack): facts for the motion files' _motion.json
+# -------------------------------------------------------------------------------------
+#  null leaves an item out of _motion.json.
+optitrack:
+  manufacturer: "NaturalPoint, Inc."   # the maker of the OptiTrack system and of Motive
+  model: "OptiHub 2"      # the OptiTrack hardware model (or e.g. a camera model such as "Prime 13 (6 cameras)"): it is not in the Motive file
+  serial_number: "377229" # a device serial number, if you want to record one (null leaves it out)
+  # The version of the Motive software that recorded and exported the data, as Motive shows it
+  # (a text such as "2.3.4 Final"). It is not in the Motive file (the header only has the file format's
+  # version), so enter it here, and update it when Motive is updated.
+  motive_version: "2.3.4 Final"
 
 
 # -------------------------------------------------------------------------------------

@@ -81,6 +81,14 @@ $defs:
 
   # =====================================================================================
   # global-study.yaml (its last part, the dataset description, is checked by "dataset" below)
+  # The analog inputs of the MEG that carry a peripheral device's signal (global-study.yaml, and
+  # optionally a subject file). Each value is the channel's name in the FIF, or null = not recorded.
+  analog_inputs:
+    type: object
+    additionalProperties: false
+    properties:
+      optitrack_state: {anyOf: [{type: string, minLength: 1}, {type: "null"}]}
+
   study:
     type: object
     additionalProperties: false
@@ -110,6 +118,9 @@ $defs:
           bids_validator_sif: {$ref: "#/$defs/path"}
           extra_binds: {$ref: "#/$defs/string_list"}
           edf2asc_dir: {$ref: "#/$defs/optional_path"}
+      # The MEG's analog inputs that carry a peripheral device's signal (optional: left out = none).
+      # The value is the channel's name in the FIF, or null for "not recorded".
+      analog_inputs: {$ref: "#/$defs/analog_inputs"}
       data:
         type: object
         additionalProperties: false
@@ -118,12 +129,17 @@ $defs:
           eye_tracking: {type: boolean}
           mri: {type: boolean}
           behavioral: {type: boolean}
+          # Optional (a study file written before notebook 05-optitrack has none: bids_config.load() fills in false)
+          optitrack: {type: boolean}
       steps:
         type: object
         additionalProperties: false
-        required: ["01", "02", "03", "04", "05", "06"]
+        # The keys the pipeline uses. (A plain "05" in the file is a shorthand for every 05-<device>
+        # key; bids_config.load() replaces it before this check, and fills in "05-optitrack": false for a
+        # study file that doesn't list it.)
+        required: ["01", "02", "03", "04", "05-eye", "05-optitrack", "06"]
         patternProperties:
-          "^0[1-6]$": {type: boolean}
+          "^(0[1-4]|05-eye|05-optitrack|06)$": {type: boolean}
       options:
         type: object
         additionalProperties: false
@@ -206,6 +222,9 @@ $defs:
         properties:
           # One run: "auto" or the file name. With runs:, each run has its own edf_file instead.
           edf_file: {type: string, minLength: 1}
+      # The OptiTrack (Motive) .csv of a session with one run: "auto" (the one .csv in raw/optitrack/) or the
+      # file name. Not given = "auto". With runs:, each run has its own optitrack_csv_file instead.
+      optitrack_csv_file: {type: string, minLength: 1}
       # Several runs of the task in this session, each its own cMEG recording and .edf
       runs:
         type: array
@@ -218,6 +237,7 @@ $defs:
             run: {$ref: "#/$defs/label"}
             task_prefix: {type: string, minLength: 1}
             edf_file: {type: [string, "null"], minLength: 1}   # null: no eye tracking in this run
+            optitrack_csv_file: {type: [string, "null"], minLength: 1}   # null: no OptiTrack recording in this run
             behav_files: {type: string, minLength: 1}          # this run's logs in raw/behav/ (a pattern)
       bad_channels:
         anyOf:
@@ -236,6 +256,7 @@ $defs:
         not: {required: [participant_id]}
         additionalProperties: {type: [string, number, "null"]}
       overrides: {type: object}
+      analog_inputs: {$ref: "#/$defs/analog_inputs"}      # optional: overrides the study's for this session
 
   # =====================================================================================
   # processing.yaml, with the subject file's overrides already applied
@@ -383,6 +404,32 @@ $defs:
               trials_per_group: {type: integer, minimum: 1}
               trials_per_row: {type: integer, minimum: 1}
               count_blinks_starting_before: {type: boolean}
+      # Notebook 05-optitrack. Optional in the file (a study written before it existed has none);
+      # bids_config.py asks for it when data.optitrack is true.
+      optitrack_sync:
+        type: object
+        additionalProperties: false
+        required: [rigid_body, polar_limit_deg, anchor, sync_use, sticker_min_r2, use_sticker, search_s,
+                   fine_search_s, lowpass_hz, highpass_hz, window_s, deriv_name, write_bids_motion,
+                   write_motion_events, make_meg_clock_copy, add_to_fif, fif_input]
+        properties:
+          rigid_body: {anyOf: [{type: string, minLength: 1}, {type: "null"}]}
+          polar_limit_deg: {anyOf: [{type: number, exclusiveMinimum: 0}, {type: "null"}]}
+          anchor: {enum: ["start", "stop", "middle", "scaled"]}
+          sync_use: {enum: ["auto", "sticker", "recording_state"]}
+          sticker_min_r2: {type: number, minimum: 0, maximum: 1}
+          use_sticker: {type: boolean}
+          search_s: {type: number, exclusiveMinimum: 0}
+          fine_search_s: {type: number, exclusiveMinimum: 0}
+          lowpass_hz: {type: number, exclusiveMinimum: 0}
+          highpass_hz: {type: number, exclusiveMinimum: 0}
+          window_s: {type: number, exclusiveMinimum: 0}
+          deriv_name: {type: string, pattern: "^[A-Za-z0-9_-]+$"}
+          write_bids_motion: {type: boolean}
+          write_motion_events: {type: boolean}
+          make_meg_clock_copy: {type: boolean}
+          add_to_fif: {type: boolean}
+          fif_input: {enum: ["auto", "eyesync", "raw"]}
 
   # =====================================================================================
   # The published dataset's description: the last sections of global-study.yaml (bids_config.load
@@ -479,7 +526,7 @@ $defs:
   facility:
     type: object
     additionalProperties: false
-    required: [institution, meg, eye_tracker, mri]
+    required: [institution, meg, eye_tracker, optitrack, mri]
     properties:
       institution:
         type: object
@@ -532,6 +579,15 @@ $defs:
         required: [metadata_file]
         properties:
           metadata_file: {$ref: "#/$defs/optional_path"}
+      optitrack:
+        type: object
+        additionalProperties: false
+        required: [manufacturer, model, serial_number, motive_version]
+        properties:
+          manufacturer: {anyOf: [{type: string, minLength: 1}, {type: "null"}]}
+          model: {anyOf: [{type: string, minLength: 1}, {type: "null"}]}
+          serial_number: {anyOf: [{type: string, minLength: 1}, {type: "null"}]}
+          motive_version: {anyOf: [{type: string, minLength: 1}, {type: "null"}]}
       mri:
         type: object
         additionalProperties: false

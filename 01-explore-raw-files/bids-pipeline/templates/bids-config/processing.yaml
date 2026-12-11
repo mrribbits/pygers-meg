@@ -145,7 +145,7 @@ events:
         left cue: "left"
         right cue: "right"
 
-  # How the stimuli were presented (StimulusPresentation in _events.json). Notebook 05 adds
+  # How the stimuli were presented (StimulusPresentation in _events.json). Notebook 05-eye adds
   # the screen details from the eye tracker.
   stimulus_presentation:
     OperatingSystem: "Windows 11"
@@ -222,7 +222,7 @@ behavioral:
 
 
 # -------------------------------------------------------------------------------------
-#  Notebook 05: syncing the eye tracking to the MEG
+#  Notebook 05-eye: syncing the eye tracking to the MEG
 # -------------------------------------------------------------------------------------
 eye_sync:
   # The eye2bids recording label: "eye1" = the (single) recorded eye in the MEG lab.
@@ -285,3 +285,59 @@ eye_sync:
     trials_per_group: 3                           # trials to plot per blink count
     trials_per_row: 3                             # trials side by side
     count_blinks_starting_before: false           # true = also count blinks that began before the trial
+
+
+# -------------------------------------------------------------------------------------
+#  Notebook 05-optitrack: syncing the OptiTrack helmet motion to the MEG
+# -------------------------------------------------------------------------------------
+#  Only used if data.optitrack is true in global-study.yaml. The OptiTrack hardware facts
+#  (manufacturer, model, serial number, Motive version) are in facility.yaml.
+optitrack_sync:
+  # The name of the helmet in Motive (its "rigid body"), e.g. "Purple Helmet".
+  # null = use the file's only rigid body (the notebook stops and lists the names if there are several).
+  rigid_body: null
+
+  # Half-width, in degrees, of the polar histograms of the rotations (they show -limit to +limit).
+  # null = chosen from the data: the largest turn, rounded up to the next multiple of 10 degrees.
+  polar_limit_deg: null
+
+  # ---- How to place the motion frames on the MEG's clock ----
+  # The placement used as the starting point (the four placements are compared in Step 4.1):
+  #   "start"  : the first frame is at the `optitrack start` edge
+  #   "stop"   : the last frame is at the `optitrack stop` edge
+  #   "middle" : the extra time is split between the start and the stop
+  #   "scaled" : first frame at the start edge and last frame at the stop edge, frames spread evenly in between
+  anchor: "start"
+
+  # Which placement the saved motion data use:
+  #   "auto"            : the target-sticker correction (offset + drift) if it ran and fits well enough
+  #                       (sticker_min_r2), else the recording-state placement chosen with anchor
+  #   "sticker"         : the sticker correction; stops with a message if it is not available
+  #   "recording_state" : always the recording-state placement chosen with anchor
+  sync_use: "auto"
+
+  # "auto" only uses the sticker correction if the helmet's motion explains at least this fraction
+  # (R2, 0 to 1) of the sticker signals over the whole recording, and at least 3 windows were usable.
+  sticker_min_r2: 0.5
+
+  # ---- The target-sticker check (optional; needs the synced eye FIF from notebook 05-eye) ----
+  # true = do it. false = skip it (it is also skipped, with a message, if the synced eye FIF isn't there).
+  # The folder and the channel-name prefix of that FIF are 05-eye's deriv_name and et_prefix (eye_sync above).
+  use_sticker: true
+  search_s: 1.5          # coarse search: shifts from -search_s to +search_s seconds around the chosen placement
+  fine_search_s: 0.15    # fine search: within +/- this many seconds of the anchor placement
+  lowpass_hz: 10.0       # smooths the sticker signals; head movements are slower than this, the rest is noise
+  highpass_hz: 0.2       # removes changes slower than 5 s (slow drifts, which don't depend on the timing)
+  window_s: 150.0        # windows of about this many seconds, each fitted separately, to see whether the shift changes
+
+  # ---- What to save ----
+  deriv_name: "optitracksync"   # the report, plots, the MEG-clock copy and the FIF go in bids/derivatives/<deriv_name>/
+  write_bids_motion: true       # true = write the motion/ files into the BIDS dataset (and the _scans.tsv row)
+  write_motion_events: true     # true = also write an _events.tsv into motion/ (the BIDS validator asks for one)
+  make_meg_clock_copy: true     # true = also write the copy on the MEG's clock to derivatives/ (about 100 MB per hour)
+  add_to_fif: true              # true = also write a MEG FIF with the helmet motion as extra channels
+  # Which FIF that file starts from:
+  #   "auto"   : the 05-eye FIF (proc-eyesync) if it exists, else the original BIDS FIF
+  #   "eyesync": only the 05-eye FIF (stops if missing)
+  #   "raw"    : always the original BIDS FIF (no eye channels)
+  fif_input: "auto"

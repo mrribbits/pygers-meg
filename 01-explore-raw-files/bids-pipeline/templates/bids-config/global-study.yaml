@@ -103,24 +103,42 @@ software:
 #  Turn off what your study doesn't have; the notebooks that need it are then skipped,
 #  and the pipeline doesn't look for those raw folders.
 data:
-  eye_tracking: true    # raw/eye/ (notebooks 02 and 05)
+  eye_tracking: true    # raw/eye/ (notebooks 02 and 05-eye)
   mri: true             # raw/mri/ (notebook 03; notebook 04 copies the anatomicals)
   behavioral: true      # raw/behav/ (notebook 04 converts the PsychoPy logs)
+  optitrack: false      # raw/optitrack/ (notebook 05-optitrack); needs analog_inputs.optitrack_state below
+
+
+# -------------------------------------------------------------------------------------
+#  Analog inputs of the MEG that carry a peripheral device's signal
+# -------------------------------------------------------------------------------------
+#  Optional. Each value is the channel's name in the FIF file, or null if the study didn't
+#  record it. A subject file can set its own analog_inputs: for a session that differs.
+analog_inputs:
+  # OptiTrack (Motive) recording state: a TTL line that is high while the motion capture records.
+  # At the Scully Center it is on BNC 14, which cMEG2FIF 2.17 or later names "optitrack_state".
+  # Notebook 04 adds "optitrack start" and "optitrack stop" events at its edges, so the motion
+  # data can later be aligned with the MEG. null = not recorded (no events are written).
+  optitrack_state: null
 
 
 # -------------------------------------------------------------------------------------
 #  Which notebooks to run
 # -------------------------------------------------------------------------------------
 #  true = run it. A notebook whose data is turned off above is skipped anyway.
-#  06 (the final BIDS validation) always runs last. If 04 runs, run 05 too (or your own version
-#  of it): 04 rewrites a file 05 completes. The pipeline warns if 04 is chosen without 05.
-#  For one run you can also choose on the command line, e.g. ... sub-01.yaml --steps 04,05
+#  06 (the final BIDS validation) always runs last. If 04 runs, run 05-eye too (or your own version
+#  of it): 04 rewrites a file 05-eye completes. The pipeline warns if 04 is chosen without 05-eye.
+#  The notebooks that bring in a peripheral recording are named 05-<device> (05-eye and 05-optitrack today). A plain
+#  "05" turns on or off every one of them (an older file with "05": true keeps working); a key such
+#  as "05-eye" wins over it.
+#  For one run you can also choose on the command line, e.g. ... sub-01.yaml --steps 04,05-eye
 steps:
   "01": true    # convert the raw cMEG recordings to FIF, screen for bad channels
   "02": true    # convert the EyeLink .edf with eye2bids
   "03": true    # convert the MRI DICOMs with HeuDiConv, deface copies
   "04": true    # write the MEG (+ MRI and behavioral files) into the BIDS dataset
-  "05": true    # sync the eye tracking to the MEG and add it to the BIDS dataset
+  "05-eye": true  # sync the EyeLink eye tracking to the MEG and add it to the BIDS dataset
+  "05-optitrack": true  # sync the OptiTrack helmet motion to the MEG and add it to the BIDS dataset (needs data.optitrack)
   "06": true    # validate the whole BIDS dataset
 
 

@@ -8,7 +8,8 @@ Jupyter notebooks from the Pygers-MEG user group.
 | [`02_Explore_Eye_Data_Files.ipynb`](01-explore-raw-files/02_Explore_Eye_Data_Files.ipynb) | Converting raw `.EDF` files to BIDS with [edf2bids](https://github.com/mrribbits/eye2bids/tree/scully-config), and checking the result |
 | [`03_Dicom_to_BIDS_heudiconv.ipynb`](01-explore-raw-files/03_Dicom_to_BIDS_heudiconv.ipynb) | Converting DICOM files to NIFTI BIDS with [HeuDiConv](https://heudiconv.readthedocs.io/en/latest/), and checking the result |
 | [`04_FIF_to_BIDS.ipynb`](01-explore-raw-files/04_FIF_to_BIDS.ipynb) | Transitioning the FIF MEG data into the BIDS structure |
-| [`05_Sync_eye_to_MEG.ipynb`](01-explore-raw-files/05_Sync_eye_to_MEG.ipynb) | Aligning eye data with MEG data |
+| [`05-eye_Sync_EyeLink_to_MEG.ipynb`](01-explore-raw-files/05-eye_Sync_EyeLink_to_MEG.ipynb) | Aligning EyeLink eye data with MEG data |
+| [`05-optitrack_Sync_OptiTrack_to_MEG.ipynb`](01-explore-raw-files/05-optitrack_Sync_OptiTrack_to_MEG.ipynb) | Aligning OptiTrack helmet-tracking data with MEG data, and saving it as BIDS motion files |
 | [`06_Validate_BIDS.ipynb`](01-explore-raw-files/06_Validate_BIDS.ipynb) | Final step running BIDS Validator |
 ---
 

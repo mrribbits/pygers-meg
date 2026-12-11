@@ -38,8 +38,12 @@ What happens:
    here, before anything is changed, with the whole list. Warnings (not stops): a
    notebook that won't run whose output is older than its input.
 2. **Which notebooks run**: `steps:` in global-study.yaml (or `--steps`), minus those whose data
-   the study doesn't have (`data:`). 06 always runs last. Choosing 04 without 05 gives a warning (04 rewrites a file
-   05 completes), but 05 isn't added, so you can run your own version of it.
+   the study doesn't have (`data:`). 06 always runs last. Choosing 04 without 05-eye gives a warning (04 rewrites a file
+   05-eye completes), but 05-eye isn't added, so you can run your own version of it. The notebooks that bring
+   in a peripheral recording are named `05-<device>` (`05-eye` and `05-optitrack` today); a plain `05` in `steps:`
+   or `--steps` means all of them. `05-optitrack` runs only if the study has OptiTrack data (`data.optitrack: true`),
+   after 05-eye. It needs 04's MEG file and events, not 05-eye: its target-sticker check uses 05-eye's synced FIF
+   when that exists and is skipped otherwise.
 3. **Running**: each notebook runs with papermill, reading its settings from the run's
    `settings.yaml`. A failed notebook doesn't stop the others, but the notebooks that need
    its output are skipped. 06 runs whenever there is a BIDS dataset.
@@ -54,11 +58,25 @@ What happens:
 6. **Email** (optional): set `slurm.mail_user` in global-study.yaml to get Slurm's email when the job
    ends or fails (`mail_type`, e.g. `["BEGIN", "END", "FAIL"]`).
 
+OptiTrack (optional): if the session was recorded with the OptiTrack motion capture, set
+`analog_inputs: optitrack_state:` in global-study.yaml (or a subject file) to the FIF channel that carries
+its recording state, `optitrack_state` (BNC 14, named by cMEG2FIF 2.17 or later). Notebook 04 then adds
+`optitrack start` and `optitrack stop` events to `_events.tsv` for the edges of that line. `null` (the
+default) writes none.
+
+To also bring the motion data into the dataset (notebook `05-optitrack`), set `data.optitrack: true` in
+global-study.yaml (it needs `analog_inputs: optitrack_state:` above), put the Motive `.csv` export in
+`raw/optitrack/`, and name it in the subject file with `optitrack_csv_file:` (`"auto"` = the one `.csv`
+there; the default for a session with one run). The notebook's settings are the `optitrack_sync:` section
+of processing.yaml, and the OptiTrack's manufacturer, model, serial number and Motive version are
+`optitrack:` in facility.yaml. A study written before this existed has no `data.optitrack` and no
+`optitrack_sync:`; it keeps working, with 05-optitrack off. Copy both from the template to use it.
+
 Studies without sessions (`study.sessions: false`, `session: null` in each subject file)
 leave out the `ses-` level everywhere: `sourcedata/sub-01/raw/`, `bids/sub-01/meg/`, and
 file names without `_ses-01`. Below, "session folder" then means `sourcedata/sub-01/`.
 
-Sessions with several runs (`runs:` in the subject file): notebooks 01, 02, 04 and 05 run once
+Sessions with several runs (`runs:` in the subject file): notebooks 01, 02, 04, 05-eye and 05-optitrack run once
 per run, in the order 01 run-01, 01 run-02, 02 run-01, ..., 03, 04 run-01, ..., 06
 (`PER_RUN_STEPS` and `expand_runs()` in `run_bids-pipeline.py`). Each run has its own settings file
 (`settings_run-01.yaml`, ...; 03 and 06 read the first one, their settings being the same in all),
