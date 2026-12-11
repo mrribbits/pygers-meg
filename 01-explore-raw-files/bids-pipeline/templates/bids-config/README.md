@@ -31,7 +31,7 @@ to change it) is in `01-explore-raw-files/bids-pipeline/README.md` in the pygers
 
   ```bash
   cmeg2fif --version
-  pip install --upgrade "cmeg2fif @ git+https://github.com/mrribbits/cMEG2FIF-Scully.git@04845fce818291835eada8a3095ab3290a633da6"
+  pip install --upgrade "cmeg2fif @ git+https://github.com/mrribbits/cMEG2FIF-Scully.git@4df41de85c12eb31331a5675e615b8fc5b6f05c7"
   ```
 
   Then restart any running Jupyter kernels, and check:
