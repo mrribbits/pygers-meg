@@ -106,6 +106,7 @@ data:
   eye_tracking: true    # raw/eye/ (notebooks 02 and 05-eye)
   mri: true             # raw/mri/ (notebook 03; notebook 04 copies the anatomicals)
   behavioral: true      # raw/behav/ (notebook 04 converts the PsychoPy logs)
+  optitrack: false      # raw/optitrack/ (notebook 05-optitrack); needs analog_inputs.optitrack_state below
 
 
 # -------------------------------------------------------------------------------------
@@ -127,7 +128,7 @@ analog_inputs:
 #  true = run it. A notebook whose data is turned off above is skipped anyway.
 #  06 (the final BIDS validation) always runs last. If 04 runs, run 05-eye too (or your own version
 #  of it): 04 rewrites a file 05-eye completes. The pipeline warns if 04 is chosen without 05-eye.
-#  The notebooks that bring in a peripheral recording are named 05-<device> (05-eye today). A plain
+#  The notebooks that bring in a peripheral recording are named 05-<device> (05-eye and 05-optitrack today). A plain
 #  "05" turns on or off every one of them (an older file with "05": true keeps working); a key such
 #  as "05-eye" wins over it.
 #  For one run you can also choose on the command line, e.g. ... sub-01.yaml --steps 04,05-eye
@@ -137,6 +138,7 @@ steps:
   "03": true    # convert the MRI DICOMs with HeuDiConv, deface copies
   "04": true    # write the MEG (+ MRI and behavioral files) into the BIDS dataset
   "05-eye": true  # sync the EyeLink eye tracking to the MEG and add it to the BIDS dataset
+  "05-optitrack": true  # sync the OptiTrack helmet motion to the MEG and add it to the BIDS dataset (needs data.optitrack)
   "06": true    # validate the whole BIDS dataset
 
 

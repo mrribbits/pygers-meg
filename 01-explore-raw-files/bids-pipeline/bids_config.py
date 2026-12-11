@@ -70,9 +70,9 @@ KNOWN_PLACEHOLDERS = {
 }
 
 # The notebook keys, in the order they run. The peripheral-recording notebooks are named "05-<device>"
-# (05-eye now; 05-ecg and 05-optitrack are planned). In "steps:" and --steps, plain "05" is a shorthand
+# (05-eye and 05-optitrack now; 05-ecg is planned). In "steps:" and --steps, plain "05" is a shorthand
 # for all of them (see expand_step_keys()).
-NOTEBOOKS = ("01", "02", "03", "04", "05-eye", "06")
+NOTEBOOKS = ("01", "02", "03", "04", "05-eye", "05-optitrack", "06")
 
 # The exact file name of each notebook (in 01-explore-raw-files/). The pipeline runs these files and
 # no others, so copies next to them (my_04.ipynb, 04_FIF_to_BIDS_old.ipynb, ...) are never picked up.
@@ -83,6 +83,7 @@ NOTEBOOK_FILES = {
     "03": "03_Dicom_to_BIDS_heudiconv.ipynb",
     "04": "04_FIF_to_BIDS.ipynb",
     "05-eye": "05-eye_Sync_EyeLink_to_MEG.ipynb",
+    "05-optitrack": "05-optitrack_Sync_OptiTrack_to_MEG.ipynb",
     "06": "06_Validate_BIDS.ipynb",
 }
 
@@ -90,7 +91,7 @@ NOTEBOOK_FILES = {
 def expand_step_keys(keys) -> list:
     """Notebook keys with the shorthand "05" replaced by every 05-<device> notebook.
 
-    expand_step_keys(["04", "05"]) -> ["04", "05-eye"]. Each key stays once, in the order
+    expand_step_keys(["04", "05"]) -> ["04", "05-eye", "05-optitrack"]. Each key stays once, in the order
     given. Keys that aren't notebooks (e.g. "07") are kept as they are, for the caller to report."""
     out = []
     for key in keys:
@@ -182,19 +183,22 @@ class Config:
 
     # ---- runs ----
     # A session is one recording of the task (cmeg.task_prefix and eye.edf_file in the subject
-    # file), or several runs, each its own recording with its own .edf (the subject file's runs:
-    # list). Everything below treats the first case as a single run without a label (None), so
+    # file), or several runs, each its own recording with its own .edf and its own OptiTrack .csv
+    # (the subject file's runs: list). Everything below treats the first case as a single run without a label (None), so
     # the rest of the code handles both the same way.
     @property
     def runs(self) -> list:
-        """One {"run", "task_prefix", "edf_file", "behav_files"} per run, in order. Without runs: in the subject
-        file, a single entry with run None (no run- label in any file name)."""
+        """One {"run", "task_prefix", "edf_file", "optitrack_csv_file", "behav_files"} per run, in order. Without
+        runs: in the subject file, a single entry with run None (no run- label in any file name)."""
         listed = self.subject.get("runs")
         if listed:
             return [{"run": r["run"], "task_prefix": r["task_prefix"], "edf_file": r.get("edf_file"),
+                     "optitrack_csv_file": r.get("optitrack_csv_file"),
                      "behav_files": r.get("behav_files")} for r in listed]
         return [{"run": None, "task_prefix": (self.subject.get("cmeg") or {}).get("task_prefix"),
-                 "edf_file": (self.subject.get("eye") or {}).get("edf_file"), "behav_files": None}]
+                 "edf_file": (self.subject.get("eye") or {}).get("edf_file"),
+                 "optitrack_csv_file": self.subject.get("optitrack_csv_file", "auto"),   # one run: "auto" if not given
+                 "behav_files": None}]
 
     @property
     def behav_per_run(self) -> bool:
@@ -258,7 +262,14 @@ def load(subject_file) -> Config:
     study_file = (subject_file.parent / subject["study_config"]).resolve()
     study = _read_yaml(study_file, "Study file (study_config)")
     if isinstance(study, dict) and "steps" in study:
-        study["steps"] = normalize_steps(study["steps"])      # "05" -> "05-eye", ...
+        study["steps"] = normalize_steps(study["steps"])      # "05" -> "05-eye", "05-optitrack", ...
+    # A study file written before notebook 05-optitrack existed has no OptiTrack data and doesn't
+    # run it: fill in "off" so the rest of the code can rely on the keys being there.
+    if isinstance(study, dict):
+        if isinstance(study.get("data"), dict):
+            study["data"].setdefault("optitrack", False)
+        if isinstance(study.get("steps"), dict):
+            study["steps"].setdefault("05-optitrack", False)
 
     files_section = study.get("files") or {}
     # The published dataset's description: the last sections of global-study.yaml
@@ -453,6 +464,17 @@ def _cross_problems(cfg: Config) -> list:
             if unknown:
                 p.append(f"processing.yaml: eye_sync.blink_preview uses {unknown}, which aren't in events.event_id")
 
+    # OptiTrack: the recording-state channel is named, and the settings are there
+    if cfg.study.get("data", {}).get("optitrack"):
+        analog = {**(cfg.study.get("analog_inputs") or {}), **(cfg.subject.get("analog_inputs") or {})}
+        if not analog.get("optitrack_state"):
+            p.append("global-study.yaml: data.optitrack is true, but analog_inputs.optitrack_state is not set. "
+                     "Name the MEG channel that carries the OptiTrack recording state (\"optitrack_state\" for BNC 14 "
+                     "at the Scully Center); notebook 04 turns its edges into the events 05-optitrack needs")
+        if "optitrack_sync" not in cfg.processing:
+            p.append("processing.yaml: data.optitrack is true, but there is no optitrack_sync: section "
+                     "(copy it from the template's processing.yaml)")
+
     # Participants: every column described
     cols = set(cfg.subject.get("participant") or {})
     undescribed = sorted(cols - set(cfg.dataset.get("participants_columns", {})))
@@ -521,7 +543,11 @@ def _run_problems(cfg: Config) -> list:
     one_prefix = (sj.get("cmeg") or {}).get("task_prefix")
     one_edf = (sj.get("eye") or {}).get("edf_file")
     eye = cfg.study.get("data", {}).get("eye_tracking")
+    optitrack = cfg.study.get("data", {}).get("optitrack")
     if runs:
+        if sj.get("optitrack_csv_file"):
+            p.append(f"{name}: with runs:, give each run's OptiTrack file as its optitrack_csv_file; remove the "
+                     "optitrack_csv_file outside runs:")
         if one_prefix:
             p.append(f"{name}: give the task recording either as cmeg.task_prefix (one run) or in runs: "
                      "(several), not both; remove cmeg.task_prefix")
@@ -539,6 +565,12 @@ def _run_problems(cfg: Config) -> list:
             if eye and "edf_file" not in r:
                 p.append(f"{name}: runs[{i}] (run {r.get('run')!r}) has no edf_file; give the .edf's name in "
                          "raw/eye/, or null if this run has no eye tracking")
+            if optitrack and "optitrack_csv_file" not in r:
+                p.append(f"{name}: runs[{i}] (run {r.get('run')!r}) has no optitrack_csv_file; give the .csv's name "
+                         "in raw/optitrack/, or null if this run has no OptiTrack recording")
+            if r.get("optitrack_csv_file") == "auto":
+                p.append(f"{name}: runs[{i}]: optitrack_csv_file \"auto\" can't tell the runs' .csv files apart; "
+                         "give the file name, e.g. \"run1_optitrack.csv\"")
             if any(x.get("behav_files") for x in runs) and not r.get("behav_files"):
                 p.append(f"{name}: runs[{i}] (run {r.get('run')!r}) has no behav_files, but other runs do: give "
                          "every run its logs, or none (one set of logs for the whole session)")
@@ -578,13 +610,16 @@ def _is_dicom(path: Path) -> bool:
 
 
 def find_inputs(cfg: Config) -> dict:
-    """The EDF file(s) and the DICOM file pattern for this session. Raises ConfigError, listing
-    what it did find, if a needed input can't be found. Only looks for data the study has.
+    """The EDF file(s), the OptiTrack .csv file(s) and the DICOM file pattern for this session. Raises
+    ConfigError, listing what it did find, if a needed input can't be found. Only looks for data the
+    study has.
 
-    Returns {"edf_file": ..., "edf_files": {run: path or None}, "dicom_template": ...}. edf_file is
-    the .edf of a session without runs (None with runs:); edf_files has every run's (None for a run
-    without eye tracking)."""
-    found, problems = {"edf_file": None, "edf_files": {}, "dicom_template": None}, []
+    Returns {"edf_file": ..., "edf_files": {run: path or None}, "optitrack_csv_file": ...,
+    "optitrack_csv_files": {run: path or None}, "dicom_template": ...}. edf_file is the .edf of a session
+    without runs (None with runs:); edf_files has every run's (None for a run without eye tracking).
+    optitrack_csv_file and optitrack_csv_files are the same for the OptiTrack .csv files."""
+    found, problems = {"edf_file": None, "edf_files": {}, "optitrack_csv_file": None,
+                       "optitrack_csv_files": {}, "dicom_template": None}, []
     data = cfg.study["data"]
 
     if data["eye_tracking"]:
@@ -609,6 +644,29 @@ def find_inputs(cfg: Config) -> dict:
                 else:
                     problems.append(f"{where}: {eye_dir / name} not found; .edf files there: {[p.name for p in edfs]}")
             found["edf_file"] = found["edf_files"].get(None)
+
+    if data["optitrack"]:
+        ot_dir = cfg.raw_dir / "optitrack"
+        if not ot_dir.is_dir():
+            problems.append(f"No optitrack/ folder in {cfg.raw_dir} (or set data.optitrack: false in global-study.yaml)")
+        else:
+            csvs = sorted(p for p in ot_dir.iterdir() if p.suffix.lower() == ".csv")
+            for entry in cfg.runs:
+                run, name = entry["run"], entry["optitrack_csv_file"]
+                where = f"runs: run {run!r}: optitrack_csv_file" if run else "optitrack_csv_file"
+                if name is None:                  # a run without OptiTrack
+                    found["optitrack_csv_files"][run] = None
+                elif name == "auto":
+                    if len(csvs) == 1:
+                        found["optitrack_csv_files"][run] = csvs[0]
+                    else:
+                        problems.append(f"{ot_dir}: found {len(csvs)} .csv files ({[p.name for p in csvs]}); "
+                                        "give the right one as optitrack_csv_file in the subject file")
+                elif (ot_dir / name).is_file():
+                    found["optitrack_csv_files"][run] = ot_dir / name
+                else:
+                    problems.append(f"{where}: {ot_dir / name} not found; .csv files there: {[p.name for p in csvs]}")
+            found["optitrack_csv_file"] = found["optitrack_csv_files"].get(None)
 
     if data["mri"]:
         mri_dir = cfg.raw_dir / "mri"
@@ -656,7 +714,7 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
 
     inputs: the result of find_inputs(cfg) (looked up on disk if not given).
     summary_file: where notebook 06 saves the validator's counts (the run's report folder).
-    run: which run the per-run notebooks (01, 02, 04, 05-eye) get, e.g. "02" (default: the first;
+    run: which run the per-run notebooks (01, 02, 04, 05-eye, 05-optitrack) get, e.g. "02" (default: the first;
     None for a session without runs:). 03 and 06 get the same settings for every run.
     """
     if inputs is None:
@@ -665,6 +723,8 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
     run = entry["run"]
     edf_files = inputs.get("edf_files") or {}
     edf_file = edf_files[run] if run in edf_files else inputs.get("edf_file")
+    optitrack_files = inputs.get("optitrack_csv_files") or {}
+    optitrack_csv = optitrack_files[run] if run in optitrack_files else inputs.get("optitrack_csv_file")
     st, sj, pr, ds, fc = cfg.study, cfg.subject, cfg.processing, cfg.dataset, cfg.facility
     # The MEG's analog inputs this study recorded (global-study.yaml); the subject file can override
     # them for one session. A name that isn't listed means "not recorded".
@@ -843,6 +903,36 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
         "COUNT_BLINKS_STARTING_BEFORE": bp["count_blinks_starting_before"],
     }
 
+    # 05-optitrack: only for a study whose processing.yaml has the optitrack_sync section
+    if "optitrack_sync" in pr:
+        ot, hw = pr["optitrack_sync"], fc["optitrack"]
+        nb["05-optitrack"] = {
+            "BIDS_ROOT": cfg.bids_root,
+            "SUBJECT": sub, "SESSION": ses, "TASK": task, "RUN": run,
+            "OPTITRACK_CSV": optitrack_csv,
+            "RIGID_BODY": ot["rigid_body"],
+            "POLAR_LIMIT_DEG": ot["polar_limit_deg"],
+            "ANCHOR": ot["anchor"],
+            "SYNC_USE": ot["sync_use"],
+            "STICKER_MIN_R2": ot["sticker_min_r2"],
+            "USE_STICKER": ot["use_sticker"],
+            # The synced eye FIF comes from 05-eye, so its folder and channel prefix are 05-eye's settings
+            "EYESYNC_DERIV": sync["deriv_name"],
+            "ET_PREFIX": sync["et_prefix"],
+            "SEARCH_S": ot["search_s"], "FINE_SEARCH_S": ot["fine_search_s"],
+            "LOWPASS_HZ": ot["lowpass_hz"], "HIGHPASS_HZ": ot["highpass_hz"],
+            "WINDOW_S": ot["window_s"],
+            "DERIV_NAME": ot["deriv_name"],
+            "OVERWRITE": opts["overwrite"],
+            "WRITE_BIDS_MOTION": ot["write_bids_motion"],
+            "WRITE_MOTION_EVENTS": ot["write_motion_events"],
+            "MAKE_MEG_CLOCK_COPY": ot["make_meg_clock_copy"],
+            "ADD_TO_FIF": ot["add_to_fif"],
+            "FIF_INPUT": ot["fif_input"],
+            "OPTITRACK_MANUFACTURER": hw["manufacturer"], "OPTITRACK_MODEL": hw["model"],
+            "OPTITRACK_SERIAL": hw["serial_number"], "OPTITRACK_MOTIVE_VERSION": hw["motive_version"],
+        }
+
     val = st["validator"]
     nb["06"] = {
         "BIDS_ROOT": cfg.bids_root,
@@ -867,7 +957,7 @@ def notebook_settings(cfg: Config, inputs: dict | None = None, summary_file=None
             if isinstance(value, Path):
                 settings[name] = str(value)
                 paths.append(name)
-            elif name in {"EDF_FILE", "METADATA_FILE", "EDF2ASC_DIR", "MRI_STAGING", "BEHAV_DIR",
+            elif name in {"EDF_FILE", "OPTITRACK_CSV", "METADATA_FILE", "EDF2ASC_DIR", "MRI_STAGING", "BEHAV_DIR",
                           "SIF_PATH", "PYDEFACE_SIF", "VALIDATOR_SIF", "SUMMARY_FILE"}:
                 paths.append(name)
         settings["_paths"] = sorted(paths)
@@ -902,7 +992,8 @@ def main(argv=None) -> int:
         print("Could not read the configuration:\n  " + "\n  ".join(err.problems))
         return 2
     problems = check(cfg)
-    inputs = {"edf_file": None, "edf_files": {}, "dicom_template": None}
+    inputs = {"edf_file": None, "edf_files": {}, "optitrack_csv_file": None, "optitrack_csv_files": {},
+              "dicom_template": None}
     if not problems and not args.no_data:
         try:
             inputs = find_inputs(cfg)

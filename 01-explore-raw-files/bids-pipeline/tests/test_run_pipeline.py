@@ -7,7 +7,7 @@ Run either way (in the pygers-meg environment, from pygers-meg's 01-explore-raw-
 Uses the same fake study as test_bids_config.py (filled_config()), in a temporary folder.
 
 The tests (see tests/README.md for more):
-  test_default_plan_runs_everything      with every step on, all six notebooks are planned
+  test_default_plan_runs_everything      with every step on, every notebook whose data the study has is planned
   test_06_always_runs_and_04_alone_warns 06 is always added; 04 without 05-eye gives a warning
   test_missing_data_skips_its_notebooks  no eye tracking / MRI: their notebooks are skipped
   test_inputs_from_notebooks_that_dont_run_must_exist
@@ -16,11 +16,13 @@ The tests (see tests/README.md for more):
   test_paths_without_sessions            no "ses-" in the runner's paths or job name
   test_notebooks_found_by_exact_name
                                          the six notebooks by exact name; copies are ignored
-  test_steps_option                      "4,5" -> 04, 05-eye; "07" is rejected
+  test_steps_option                      "4,5" -> 04, 05-eye, 05-optitrack; "07" is rejected
   test_slurm_options                     sbatch options from global-study.yaml, incl. optional email
   test_lock_is_exclusive_and_released    only one job at a time holds the BIDS dataset lock
-  test_runs_plan                         with runs:, 01/02/04/05-eye once per run, 03 and 06 once; a run
-                                         without eye tracking skips its 02 and 05-eye
+  test_runs_plan                         with runs:, 01/02/04/05-eye/05-optitrack once per run, 03 and 06 once;
+                                         a run without eye tracking skips its 02 and 05-eye
+  test_optitrack_plan_and_requirements   05-optitrack: off unless data.optitrack, runs after 05-eye, needs
+                                         04's files (not 05-eye), a run with optitrack_csv_file: null skips it
   test_runs_preflight                    each run's recording and files are checked, and named in
                                          the messages
   test_runs_behavioral_logs              with runs, one set of logs for the session (written once, by
@@ -46,7 +48,7 @@ _spec = importlib.util.spec_from_file_location("run_bids_pipeline", HERE.parent 
 rp = importlib.util.module_from_spec(_spec)
 sys.modules["run_bids_pipeline"] = rp
 _spec.loader.exec_module(rp)
-from test_bids_config import filled_config, with_runs  # noqa: E402
+from test_bids_config import _edit, filled_config, optitrack_config, with_runs  # noqa: E402
 
 
 def _planned(cfg, chosen=None):
@@ -122,9 +124,10 @@ def test_notebooks_found_by_exact_name():
 
 
 def test_steps_option():
-    assert rp._parse_steps("4,5") == ["04", "05-eye"]
-    assert rp._parse_steps("05") == rp._parse_steps("5") == ["05-eye"]     # the shorthand for every 05 notebook
+    assert rp._parse_steps("4,5") == ["04", "05-eye", "05-optitrack"]
+    assert rp._parse_steps("05") == rp._parse_steps("5") == ["05-eye", "05-optitrack"]   # the shorthand for every 05 notebook
     assert rp._parse_steps("04,05-eye") == ["04", "05-eye"]
+    assert rp._parse_steps("05-optitrack") == ["05-optitrack"]
     try:
         rp._parse_steps("07")
     except Exception as err:
@@ -169,15 +172,47 @@ def test_runs_plan():
     cfg = bc.load(with_runs(filled_config()))
     units = rp.expand_runs(cfg, rp.plan_steps(cfg))
     assert [u.label for u in units] == ["01 run-01", "01 run-02", "02 run-01", "02 run-02", "03",
-                                        "04 run-01", "04 run-02", "05-eye run-01", "05-eye run-02", "06"]
-    assert all(u.status == "planned" for u in units)
+                                        "04 run-01", "04 run-02", "05-eye run-01", "05-eye run-02",
+                                        "05-optitrack run-01", "05-optitrack run-02", "06"]
+    # everything is planned, except 05-optitrack: the study has no OptiTrack data (data.optitrack: false)
+    assert all(u.status == "planned" for u in units if u.key != "05-optitrack")
+    assert all(u.status == "skipped" for u in units if u.key == "05-optitrack")
     # A run without eye tracking: its 02 and 05 are skipped
     cfg = bc.load(with_runs(filled_config(), edf_files=("R1.EDF", None)))
     status = {u.label: u.status for u in rp.expand_runs(cfg, rp.plan_steps(cfg))}
     assert status["02 run-02"] == status["05-eye run-02"] == "skipped" and status["05-eye run-01"] == "planned"
-    # Without runs: the same six steps as always
+    # Without runs: one unit per notebook
     cfg = bc.load(filled_config())
     assert [u.label for u in rp.expand_runs(cfg, rp.plan_steps(cfg))] == list(bc.NOTEBOOKS)
+
+
+def test_optitrack_plan_and_requirements():
+    # off by default: skipped, with the reason
+    cfg = bc.load(filled_config())
+    steps = rp.plan_steps(cfg)
+    assert steps["05-optitrack"].status == "skipped" and "optitrack" in steps["05-optitrack"].reason
+    # on: planned, after 05-eye and before 06
+    cfg = bc.load(optitrack_config())
+    assert _planned(cfg) == ["01", "02", "03", "04", "05-eye", "05-optitrack", "06"]
+    assert _planned(cfg, rp._parse_steps("05")) == ["05-eye", "05-optitrack", "06"]
+    assert _planned(cfg, ["04", "05-optitrack"]) == ["04", "05-optitrack", "06"]       # 05-eye isn't added for it
+    # what it needs: 04's FIF and events; not 05-eye
+    settings = bc.notebook_settings(cfg, bc.find_inputs(cfg))
+    needs = rp.requirements(cfg, settings)["05-optitrack"]
+    assert [producer for producer, *_ in needs] == ["04", "04"]
+    assert str(needs[0][2][0]).endswith("meg/sub-01_ses-01_task-oddballftcued*_meg.fif")
+    assert str(needs[1][2][0]).endswith("meg/sub-01_ses-01_task-oddballftcued_events.tsv")
+    # --steps 05-optitrack alone: 04's files must already be there
+    problems, _, _ = rp.preflight(cfg, rp.plan_steps(cfg, ["05-optitrack"]), settings, "python3")
+    assert any("Notebook 05-optitrack needs the MEG recording" in p and "notebook 04" in p for p in problems), problems
+    # with runs: a run without an OptiTrack recording skips its 05-optitrack
+    subject_file = with_runs(optitrack_config())
+    _edit(subject_file, "    edf_file: 'R1.EDF'", "    edf_file: 'R1.EDF'\n    optitrack_csv_file: 'take1.csv'")
+    _edit(subject_file, "    edf_file: 'R2.EDF'", "    edf_file: 'R2.EDF'\n    optitrack_csv_file: null")
+    cfg = bc.load(subject_file)
+    status = {u.label: u.status for u in rp.expand_runs(cfg, rp.plan_steps(cfg))}
+    assert status["05-optitrack run-01"] == "planned" and status["05-optitrack run-02"] == "skipped"
+    assert status["05-eye run-02"] == "planned"
 
 
 def _by_run(cfg):
