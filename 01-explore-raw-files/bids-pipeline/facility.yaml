@@ -91,6 +91,7 @@ meg:
     eye_x: "EyeLink analog output: horizontal gaze (BNC 11); volts, not calibrated to screen position"
     eye_y: "EyeLink analog output: vertical gaze (BNC 12); volts, not calibrated to screen position"
     eye_pupil: "EyeLink analog output: pupil size (BNC 13); volts"
+    optitrack_state: "OptiTrack recording state (BNC 14): TTL line, high while the motion capture is recording; volts"
 
   # ---- _coordsystem.json (notebook 04, Section 10.5) ----
   # apply: true writes the description below into _coordsystem.json.

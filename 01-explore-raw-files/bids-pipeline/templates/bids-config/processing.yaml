@@ -145,7 +145,7 @@ events:
         left cue: "left"
         right cue: "right"
 
-  # How the stimuli were presented (StimulusPresentation in _events.json). Notebook 05 adds
+  # How the stimuli were presented (StimulusPresentation in _events.json). Notebook 05-eye adds
   # the screen details from the eye tracker.
   stimulus_presentation:
     OperatingSystem: "Windows 11"
@@ -222,7 +222,7 @@ behavioral:
 
 
 # -------------------------------------------------------------------------------------
-#  Notebook 05: syncing the eye tracking to the MEG
+#  Notebook 05-eye: syncing the eye tracking to the MEG
 # -------------------------------------------------------------------------------------
 eye_sync:
   # The eye2bids recording label: "eye1" = the (single) recorded eye in the MEG lab.

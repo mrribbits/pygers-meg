@@ -26,7 +26,7 @@ to change it) is in `01-explore-raw-files/bids-pipeline/README.md` in the pygers
   pip install --force-reinstall --no-deps "eye2bids @ git+https://github.com/mrribbits/eye2bids.git@0991c4c6e25b581b24a7011f8fdc103fddd7f26a"
   ```
 
-  Then check cMEG2FIF. If `cmeg2fif --version` doesn't say 2.16, update it to the version
+  Then check cMEG2FIF. If `cmeg2fif --version` doesn't say 2.17, update it to the version
   pinned in `scotty-environment.yml`:
 
   ```bash
@@ -139,7 +139,7 @@ runs:
 ```
 
 Each run keeps its own files, with a `run-` label (`sub-01_ses-01_task-..._run-01_meg.fif`),
-as BIDS expects: the runs are not joined. Notebooks 01, 02, 04 and 05 run once per run; the
+as BIDS expects: the runs are not joined. Notebooks 01, 02, 04 and 05-eye run once per run; the
 reports and `index.html` show each run separately.
 
 - **Bad channels** are screened and marked per run: each run's `_channels.tsv` has its own, so a
@@ -191,6 +191,6 @@ Cerca`. They are only suggestions, so look at them before notebook 04 writes the
    of when each channel was flat or noisy. Check them against the spectra and traces in Section 9.
 3. Set `bad_channels` in the subject file: a list, `auto` (notebook 01's candidates), or `auto` with `add`/`keep`
    changes. Check the `noisy` ones in particular: `keep` leaves a channel good.
-4. Run the rest, e.g. `--steps 02,03,04,05`. Notebook 01 doesn't need to run again.
+4. Run the rest, e.g. `--steps 02,03,04,05-eye`. Notebook 01 doesn't need to run again.
 
-You can change your mind later: update `bad_channels` in the subject file and run `--steps 04,05`.
+You can change your mind later: update `bad_channels` in the subject file and run `--steps 04,05-eye`.
