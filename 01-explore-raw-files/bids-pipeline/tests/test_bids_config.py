@@ -408,7 +408,7 @@ def test_optitrack_is_off_by_default():
     # the settings are there anyway, from the template: processing.yaml and facility.yaml
     s = bc.notebook_settings(cfg)["05-optitrack"]
     assert s["ANCHOR"] == "start" and s["SYNC_USE"] == "auto" and s["WINDOW_S"] == 150.0
-    assert s["OPTITRACK_MANUFACTURER"] == "NaturalPoint, Inc." and s["OPTITRACK_MODEL"] is None
+    assert s["OPTITRACK_MANUFACTURER"] == "NaturalPoint, Inc." and s["OPTITRACK_MODEL"] == "OptiHub 2"
     assert s["EYESYNC_DERIV"] == cfg.processing["eye_sync"]["deriv_name"]     # 05-eye's settings, not new ones
     assert s["ET_PREFIX"] == cfg.processing["eye_sync"]["et_prefix"]
     assert s["OVERWRITE"] == cfg.study["options"]["overwrite"]

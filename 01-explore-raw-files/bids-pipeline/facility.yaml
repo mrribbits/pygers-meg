@@ -119,12 +119,12 @@ eye_tracker:
 #  null leaves an item out of _motion.json.
 optitrack:
   manufacturer: "NaturalPoint, Inc."   # the maker of the OptiTrack system and of Motive
-  model: null             # e.g. the camera model, as "Prime 13 (6 cameras)": it is not in the Motive file
-  serial_number: null     # a device serial number, if you want to record one
+  model: "OptiHub 2"      # the OptiTrack hardware model (or e.g. a camera model such as "Prime 13 (6 cameras)"): it is not in the Motive file
+  serial_number: "377229" # a device serial number, if you want to record one (null leaves it out)
   # The version of the Motive software that recorded and exported the data, as Motive shows it
-  # (a text such as "3.1.0"). It is not in the Motive file (the header only has the file format's
+  # (a text such as "2.3.4 Final"). It is not in the Motive file (the header only has the file format's
   # version), so enter it here, and update it when Motive is updated.
-  motive_version: null
+  motive_version: "2.3.4 Final"
 
 
 # -------------------------------------------------------------------------------------
